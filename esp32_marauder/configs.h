@@ -19,6 +19,8 @@
   //#define MARAUDER_DEV_BOARD_PRO
   //#define XIAO_ESP32_S3
   //#define MARAUDER_REV_FEATHER
+  #define LILYGO_T_DECK_PLUS
+  // Keep the existing T-Deck pin and peripheral profile for the Plus variant.
   #define LILYGO_T_DECK
   //// END BOARD TARGETS
 
@@ -47,8 +49,8 @@
     #define HARDWARE_NAME "Flipper Zero Dev Board Pro"
   #elif defined(XIAO_ESP32_S3)
     #define HARDWARE_NAME "XIAO ESP32 S3"
-  #elif defined(LILYGO_T_DECK)
-    #define HARDWARE_NAME "LILYGO T-Deck (Plus)"
+  #elif defined(LILYGO_T_DECK_PLUS)
+    #define HARDWARE_NAME "LILYGO T-Deck Plus"
   #else
     #define HARDWARE_NAME "ESP32"
   #endif
@@ -221,7 +223,9 @@
     #define HAS_SD
     #define USE_SD
     //#define HAS_TEMP_SENSOR
-    #define HAS_GPS
+    #ifdef LILYGO_T_DECK_PLUS
+      #define HAS_GPS
+    #endif
   #endif
   //// END BOARD FEATURES
 
