@@ -24,8 +24,11 @@ String CommandLine::getSerialInput() {
   static String history[8];
   static uint8_t historyCount = 0;
   static int historyPosition = 0;
+  static char historyScratch[255] = {0};
+  static bool browsingHistory = false;
   static uint8_t escapeState = 0;
-  static char csiParameter = 0;
+  static char csiParameters[8] = {0};
+  static uint8_t csiLength = 0;
   static uint32_t escapeStartedAt = 0;
   static bool skipNextLineFeed = false;
 
@@ -40,11 +43,16 @@ String CommandLine::getSerialInput() {
 
   auto recallHistory = [&](int position) {
     if (position < 0 || position > historyCount) return;
+    if (!browsingHistory && position < historyCount) {
+      memcpy(historyScratch, serial_buffer, serial_buffer_idx + 1);
+      browsingHistory = true;
+    }
     historyPosition = position;
-    String recalled = position == historyCount ? String("") : history[position];
+    String recalled = position == historyCount ? String(historyScratch) : history[position];
     recalled.toCharArray(serial_buffer, sizeof(serial_buffer));
     serial_buffer_idx = recalled.length();
     cursor = serial_buffer_idx;
+    if (position == historyCount) browsingHistory = false;
     redrawLine();
   };
 
@@ -60,7 +68,7 @@ String CommandLine::getSerialInput() {
 
     if (escapeState != 0 && millis() - escapeStartedAt > 100) {
       escapeState = 0;
-      csiParameter = 0;
+      csiLength = 0;
     }
 
     if (escapeState == 1) {
@@ -71,56 +79,58 @@ String CommandLine::getSerialInput() {
       continue;
     }
 
-    if (escapeState == 2 || escapeState == 3) {
+    if (escapeState == 2) {
       escapeStartedAt = millis();
-      if (c == 'A') {
-        if (historyCount > 0 && historyPosition > 0) recallHistory(historyPosition - 1);
-        escapeState = 0;
-      } else if (c == 'B') {
-        if (historyPosition < historyCount) recallHistory(historyPosition + 1);
-        escapeState = 0;
-      } else if (c == 'C') {
-        if (cursor < serial_buffer_idx) {
-          Serial.print(serial_buffer[cursor++]);
+      if (c >= 0x40 && c <= 0x7e) {
+        if (c == 'A') {
+          if (historyCount > 0 && historyPosition > 0) recallHistory(historyPosition - 1);
+        } else if (c == 'B') {
+          if (historyPosition < historyCount) recallHistory(historyPosition + 1);
+        } else if (c == 'C') {
+          if (cursor < serial_buffer_idx) Serial.print(serial_buffer[cursor++]);
+        } else if (c == 'D') {
+          if (cursor > 0) {
+            --cursor;
+            Serial.print('\b');
+          }
+        } else if (c == 'H' || c == 'F') {
+          cursor = c == 'H' ? 0 : serial_buffer_idx;
+          redrawLine();
+        } else if (c == '~') {
+          if (csiLength > 0 && (csiParameters[0] == '1' || csiParameters[0] == '7')) cursor = 0;
+          else if (csiLength > 0 && (csiParameters[0] == '4' || csiParameters[0] == '8')) cursor = serial_buffer_idx;
+          else if (csiLength > 0 && csiParameters[0] == '3' && cursor < serial_buffer_idx) {
+            memmove(&serial_buffer[cursor], &serial_buffer[cursor + 1], serial_buffer_idx - cursor);
+            --serial_buffer_idx;
+            historyPosition = historyCount;
+            browsingHistory = false;
+          }
+          redrawLine();
         }
         escapeState = 0;
-      } else if (c == 'D') {
-        if (cursor > 0) {
-          --cursor;
-          Serial.print('\b');
+        csiLength = 0;
+      } else if (c >= 0x20 && c <= 0x3f) {
+        if (csiLength < sizeof(csiParameters) - 1) {
+          csiParameters[csiLength++] = c;
+          csiParameters[csiLength] = '\0';
         }
-        escapeState = 0;
-      } else if (c == 'H' || c == 'F') {
-        cursor = c == 'H' ? 0 : serial_buffer_idx;
-        redrawLine();
-        escapeState = 0;
-      } else if (c >= '0' && c <= '9') {
-        csiParameter = c;
-        escapeState = 4;
-      } else if (c == ';') {
-        escapeState = 4;
       } else {
         escapeState = 0;
+        csiLength = 0;
       }
       continue;
     }
 
-    if (escapeState == 4) {
+    if (escapeState == 3) {
       escapeStartedAt = millis();
-      if (c == '~') {
-        if (csiParameter == '1') cursor = 0;
-        else if (csiParameter == '4') cursor = serial_buffer_idx;
-        else if (csiParameter == '3' && cursor < serial_buffer_idx) {
-          memmove(&serial_buffer[cursor], &serial_buffer[cursor + 1], serial_buffer_idx - cursor);
-          --serial_buffer_idx;
-        }
-        redrawLine();
-        escapeState = 0;
-        csiParameter = 0;
-      } else if (c < '0' || c > '9') {
-        escapeState = 0;
-        csiParameter = 0;
+      if (c == 'A' && historyCount > 0 && historyPosition > 0) recallHistory(historyPosition - 1);
+      else if (c == 'B' && historyPosition < historyCount) recallHistory(historyPosition + 1);
+      else if (c == 'C' && cursor < serial_buffer_idx) Serial.print(serial_buffer[cursor++]);
+      else if (c == 'D' && cursor > 0) {
+        --cursor;
+        Serial.print('\b');
       }
+      escapeState = 0;
       continue;
     }
 
@@ -147,6 +157,7 @@ String CommandLine::getSerialInput() {
       }
 
       historyPosition = historyCount;
+      browsingHistory = false;
       serial_buffer_idx = 0;
       cursor = 0;
       serial_buffer[0] = '\0';
@@ -159,6 +170,7 @@ String CommandLine::getSerialInput() {
         --cursor;
         --serial_buffer_idx;
         historyPosition = historyCount;
+        browsingHistory = false;
         redrawLine();
       }
       continue;
@@ -180,6 +192,7 @@ String CommandLine::getSerialInput() {
       serial_buffer[cursor++] = c;
       ++serial_buffer_idx;
       historyPosition = historyCount;
+      browsingHistory = false;
       redrawLine();
     }
   }

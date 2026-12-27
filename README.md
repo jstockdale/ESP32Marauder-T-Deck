@@ -37,12 +37,12 @@ This is an early work in progress. It's mostly stable. Some features aren't full
 [X] SD Card works
 [X] Trackball works
 [X] Headless menu option turns off screen (long press trackball/center button to resume)
-[X] Improved serial console (non-blocking! don't user arrow keys for now lol)
+[X] Improved serial console (non-blocking command entry with ANSI arrow-key editing and history)
 [X] Moved Evil Portal files to /portals directory on SD card
 [X] Added ChannelHop Setting so you can enable or disable channel hopping
 --
 [X] Keyboard - physical keys type into the Add SSID field; Backspace deletes, Enter applies, W/S move through menus, D/Enter select, and A/Backspace go back
-[X] Serial Console - arrow keys move the line cursor and browse recent command history; Backspace/Delete edit the current line
+[X] Serial Console - ANSI arrow keys move the line cursor and browse recent command history; Backspace/Delete edit the current line
 ```
 I recommend using the excellent [M5Launcher](https://github.com/bmorcelli/M5Stick-Launcher) from @bmorcelli to load this and other firmware from the sd card. This makes development easier and also allows you to quick switch between different useful firmwares (eg. Meshtastic, Marauder, and more!)
 
