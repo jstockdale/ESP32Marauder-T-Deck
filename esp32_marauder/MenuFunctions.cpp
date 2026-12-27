@@ -3,6 +3,9 @@
 //#include "icons.h"
 #include "configs.h"
 #include "TouchDrvGT911.hpp"
+#ifdef T_DECK
+#include <Wire.h>
+#endif
 
 TouchDrvGT911 touch;
 
@@ -13,6 +16,13 @@ PROGMEM lv_obj_t * slider_label;
 PROGMEM lv_obj_t * ta1;
 PROGMEM lv_obj_t * ta2;
 PROGMEM lv_obj_t * save_name;
+#ifdef T_DECK
+// Keep physical T-Deck keyboard input aligned with LVGL text-field focus.
+static lv_obj_t * tdeck_focused_textarea = NULL;
+static uint32_t tdeck_last_keyboard_poll = 0;
+static bool tdeck_text_entry_active = false;
+static const uint8_t TDECK_KEYBOARD_I2C_ADDRESS = 0x55;
+#endif
 
 MenuFunctions::MenuFunctions()
 {
@@ -529,6 +539,7 @@ MenuFunctions::MenuFunctions()
     ta2 = lv_textarea_create(lv_scr_act(), ta1);
     lv_textarea_set_cursor_hidden(ta2, false);
     lv_textarea_set_one_line(ta2, true);
+    lv_obj_set_event_cb(ta2, ta_event_cb);
     lv_obj_align(ta2, NULL, LV_ALIGN_IN_TOP_MID, NULL, (LV_VER_RES / 2) - 35);
     lv_textarea_set_text(ta2, "");
     lv_textarea_set_placeholder_text(ta2, text_table1[1]);
@@ -541,6 +552,10 @@ MenuFunctions::MenuFunctions()
   
     // Focus it on one of the text areas to start
     lv_keyboard_set_textarea(kb, ta2);
+#ifdef T_DECK
+    tdeck_focused_textarea = ta2;
+    tdeck_text_entry_active = true;
+#endif
     lv_keyboard_set_cursor_manage(kb, true);
     
   }
@@ -574,6 +589,9 @@ MenuFunctions::MenuFunctions()
       lv_textarea_set_text(ta2, "");
     }else if(event == LV_EVENT_CANCEL){
       printf("LV_EVENT_CANCEL\n");
+#ifdef T_DECK
+      tdeck_text_entry_active = false;
+#endif
       menu_function_obj.deinitLVGL();
       display_obj.exit_draw = true; // set everything back to normal
     }
@@ -583,8 +601,12 @@ MenuFunctions::MenuFunctions()
   void ta_event_cb(lv_obj_t * ta, lv_event_t event)
   {
     if(event == LV_EVENT_CLICKED) {
-      if(kb != NULL)
+      if(kb != NULL) {
         lv_keyboard_set_textarea(kb, ta);
+#ifdef T_DECK
+        tdeck_focused_textarea = ta;
+#endif
+      }
     }
   
   }
@@ -627,9 +649,46 @@ void MenuFunctions::main(uint32_t currentTime)
 {
   #ifdef T_DECK
   extern Trackball trackball_obj;
+  bool tdeck_keyboard_up = false;
+  bool tdeck_keyboard_down = false;
+  bool tdeck_keyboard_select = false;
+  bool tdeck_keyboard_back = false;
+
+  // The T-Deck keyboard controller is an I2C character device at 0x55. Its
+  // character mode also reports Enter (CR) and Backspace (BS).
+  if ((uint32_t)(currentTime - tdeck_last_keyboard_poll) >= 10) {
+    tdeck_last_keyboard_poll = currentTime;
+    if (Wire.requestFrom(TDECK_KEYBOARD_I2C_ADDRESS, (uint8_t)1) == 1 && Wire.available()) {
+      const uint8_t key = Wire.read();
+      if (tdeck_text_entry_active && tdeck_focused_textarea != NULL) {
+        if (key == 0x08 || key == 0x7F) {
+          lv_textarea_del_char(tdeck_focused_textarea);
+        } else if (key == 0x0D || key == 0x0A) {
+          lv_event_send(kb, LV_EVENT_APPLY, NULL);
+        } else if (key >= 32 && key <= 126) {
+          lv_textarea_add_char(tdeck_focused_textarea, key);
+        }
+      } else {
+        if (key == 'w' || key == 'W') tdeck_keyboard_up = true;
+        else if (key == 's' || key == 'S') tdeck_keyboard_down = true;
+        else if (key == 'd' || key == 'D' || key == 0x0D || key == 0x0A) tdeck_keyboard_select = true;
+        else if (key == 'a' || key == 'A' || key == 0x08 || key == 0x7F) tdeck_keyboard_back = true;
+      }
+    }
+  }
+
+  if (tdeck_keyboard_back && current_menu != NULL && current_menu->parentMenu != NULL &&
+      (wifi_scan_obj.currentScanMode == WIFI_SCAN_OFF ||
+       wifi_scan_obj.currentScanMode == OTA_UPDATE)) {
+    this->changeMenu(current_menu->parentMenu);
+  }
   #endif
   // Some function exited and we need to go back to normal
   if (display_obj.exit_draw) {
+#ifdef T_DECK
+    tdeck_text_entry_active = false;
+    tdeck_focused_textarea = NULL;
+#endif
     wifi_scan_obj.currentScanMode = WIFI_SCAN_OFF;
     display_obj.exit_draw = false;
     this->orientDisplay();
@@ -757,6 +816,11 @@ void MenuFunctions::main(uint32_t currentTime)
   #ifdef HAS_BUTTONS
 
     bool c_btn_press = c_btn.justPressed();
+    #ifdef T_DECK
+      if ((wifi_scan_obj.currentScanMode == WIFI_SCAN_OFF ||
+           wifi_scan_obj.currentScanMode == OTA_UPDATE) && tdeck_keyboard_select)
+        c_btn_press = true;
+    #endif
 
     #ifndef HAS_ST7789
     
@@ -901,7 +965,7 @@ void MenuFunctions::main(uint32_t currentTime)
       #ifndef MARAUDER_M5STICKC
       bool u_btn_pressed = false;
       #ifdef T_DECK
-        u_btn_pressed = trackball_obj.menuPress(TRACKBALL_UP);
+        u_btn_pressed = trackball_obj.menuPress(TRACKBALL_UP) || tdeck_keyboard_up;
       #else
         u_btn_pressed = u_btn.justPressed();
       #endif
@@ -942,7 +1006,7 @@ void MenuFunctions::main(uint32_t currentTime)
       #endif
       bool d_btn_pressed = false;
       #ifdef T_DECK
-        d_btn_pressed = trackball_obj.menuPress(TRACKBALL_DOWN);
+        d_btn_pressed = trackball_obj.menuPress(TRACKBALL_DOWN) || tdeck_keyboard_down;
       #else
         d_btn_pressed = d_btn.justPressed();
       #endif
