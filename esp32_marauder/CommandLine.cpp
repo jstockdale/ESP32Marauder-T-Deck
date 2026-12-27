@@ -20,121 +20,171 @@ void CommandLine::RunSetup() {
 }
 
 String CommandLine::getSerialInput() {
-  int bytes_received = 0;
-  int bytes_available = 0;
-  String command_line = "";
-  char command_buffer[255];
-  
-  memset(command_buffer, '\0', 255);
+  static int cursor = 0;
+  static String history[8];
+  static uint8_t historyCount = 0;
+  static int historyPosition = 0;
+  static uint8_t escapeState = 0;
+  static char csiParameter = 0;
+  static uint32_t escapeStartedAt = 0;
+  static bool skipNextLineFeed = false;
 
-  if (Serial.available() > 0 && serial_buffer_idx < 255) {
-    bytes_available = Serial.available();
-    //Serial.println("Should have bytes available: " + bytes_available);
-    int bytes_to_read = bytes_available < (254 - serial_buffer_idx) ? bytes_available : (254 - serial_buffer_idx);
-    bytes_received = Serial.readBytes(&serial_buffer[serial_buffer_idx], bytes_to_read);
+  auto redrawLine = [&]() {
+    Serial.print("\r\x1b[K> ");
+    Serial.print(serial_buffer);
+    Serial.print("\r> ");
+    for (int i = 0; i < cursor; ++i) {
+      Serial.print(serial_buffer[i]);
+    }
+  };
 
-    // Echo what we just got to the terminal
-    for (int i = serial_buffer_idx; i < serial_buffer_idx + bytes_received; i++) {
-      // Support backspace
-      if (serial_buffer[i] == '\x7f') {
-        // j starts at i + 1 which is the next
-        // valid character. We skip copying the
-        // backspace Ox7f character.
-        for (int j = i + 1; j < 255; j++) {
-          if (j <= 1) {
-            break;
-          } else if (j == 254 || j > serial_buffer_idx + bytes_received) {
-            serial_buffer[j] = '\0';
-          } else {
-            serial_buffer[j-2] = serial_buffer[j];
-          }
+  auto recallHistory = [&](int position) {
+    if (position < 0 || position > historyCount) return;
+    historyPosition = position;
+    String recalled = position == historyCount ? String("") : history[position];
+    recalled.toCharArray(serial_buffer, sizeof(serial_buffer));
+    serial_buffer_idx = recalled.length();
+    cursor = serial_buffer_idx;
+    redrawLine();
+  };
+
+  while (Serial.available() > 0) {
+    const int value = Serial.read();
+    if (value < 0) break;
+    const char c = static_cast<char>(value);
+
+    if (skipNextLineFeed) {
+      skipNextLineFeed = false;
+      if (c == '\n') continue;
+    }
+
+    if (escapeState != 0 && millis() - escapeStartedAt > 100) {
+      escapeState = 0;
+      csiParameter = 0;
+    }
+
+    if (escapeState == 1) {
+      escapeStartedAt = millis();
+      if (c == '[') escapeState = 2;
+      else if (c == 'O') escapeState = 3;
+      else escapeState = 0;
+      continue;
+    }
+
+    if (escapeState == 2 || escapeState == 3) {
+      escapeStartedAt = millis();
+      if (c == 'A') {
+        if (historyCount > 0 && historyPosition > 0) recallHistory(historyPosition - 1);
+        escapeState = 0;
+      } else if (c == 'B') {
+        if (historyPosition < historyCount) recallHistory(historyPosition + 1);
+        escapeState = 0;
+      } else if (c == 'C') {
+        if (cursor < serial_buffer_idx) {
+          Serial.print(serial_buffer[cursor++]);
         }
-        if (serial_buffer_idx > 0) {
-          Serial.print('\b');
-          Serial.print(' ');
+        escapeState = 0;
+      } else if (c == 'D') {
+        if (cursor > 0) {
+          --cursor;
           Serial.print('\b');
         }
-        // This is kinda weird because we decrement serial_buffer_idx ...
-        // there's a better way to do this I'm sure. TODO(jstockdale): Fix me!
-        serial_buffer_idx = (serial_buffer_idx >= 1) ? serial_buffer_idx - 2 : (bytes_received == 1) ? -1 : 0;
-        // send cursor back on serial console, blank previous character, send cursor back once more
+        escapeState = 0;
+      } else if (c == 'H' || c == 'F') {
+        cursor = c == 'H' ? 0 : serial_buffer_idx;
+        redrawLine();
+        escapeState = 0;
+      } else if (c >= '0' && c <= '9') {
+        csiParameter = c;
+        escapeState = 4;
+      } else if (c == ';') {
+        escapeState = 4;
+      } else {
+        escapeState = 0;
       }
-      // Skip printing \n or \r to the terminal
-      if (serial_buffer[i] != '\n' && serial_buffer[i] != '\r') {
-        Serial.print(serial_buffer[i]);
-      }
+      continue;
     }
 
-    serial_buffer_idx += bytes_received;
-    
-    if (serial_buffer_idx < 254) {
-      serial_buffer[serial_buffer_idx+1] = '\0';
-    } else if (serial_buffer_idx >= 254) {
-      Serial.println("Serial buffer overrun?");
+    if (escapeState == 4) {
+      escapeStartedAt = millis();
+      if (c == '~') {
+        if (csiParameter == '1') cursor = 0;
+        else if (csiParameter == '4') cursor = serial_buffer_idx;
+        else if (csiParameter == '3' && cursor < serial_buffer_idx) {
+          memmove(&serial_buffer[cursor], &serial_buffer[cursor + 1], serial_buffer_idx - cursor);
+          --serial_buffer_idx;
+        }
+        redrawLine();
+        escapeState = 0;
+        csiParameter = 0;
+      } else if (c < '0' || c > '9') {
+        escapeState = 0;
+        csiParameter = 0;
+      }
+      continue;
     }
-//    Serial.println("Received bytes over serial: " + String(bytes_received));
-//    Serial.println("Buffer: " + String(serial_buffer));
-//    Serial.println("Buffer idx: " + String(serial_buffer_idx));
+
+    if (c == '\x1b') {
+      escapeState = 1;
+      escapeStartedAt = millis();
+      continue;
+    }
+
+    if (c == '\r' || c == '\n') {
+      if (c == '\r') skipNextLineFeed = true;
+      Serial.print("\r\n");
+      String commandLine(serial_buffer);
+      commandLine.trim();
+
+      if (!commandLine.isEmpty() &&
+          (historyCount == 0 || history[historyCount - 1] != commandLine)) {
+        if (historyCount < 8) {
+          history[historyCount++] = commandLine;
+        } else {
+          for (uint8_t i = 1; i < 8; ++i) history[i - 1] = history[i];
+          history[7] = commandLine;
+        }
+      }
+
+      historyPosition = historyCount;
+      serial_buffer_idx = 0;
+      cursor = 0;
+      serial_buffer[0] = '\0';
+      return commandLine.isEmpty() ? String("\n") : commandLine;
+    }
+
+    if (c == '\b' || c == '\x7f') {
+      if (cursor > 0) {
+        memmove(&serial_buffer[cursor - 1], &serial_buffer[cursor], serial_buffer_idx - cursor + 1);
+        --cursor;
+        --serial_buffer_idx;
+        historyPosition = historyCount;
+        redrawLine();
+      }
+      continue;
+    }
+
+    if (c == 1) { // Ctrl-A
+      cursor = 0;
+      redrawLine();
+      continue;
+    }
+    if (c == 5) { // Ctrl-E
+      cursor = serial_buffer_idx;
+      redrawLine();
+      continue;
+    }
+
+    if (c >= 32 && c <= 126 && serial_buffer_idx < 254) {
+      memmove(&serial_buffer[cursor + 1], &serial_buffer[cursor], serial_buffer_idx - cursor + 1);
+      serial_buffer[cursor++] = c;
+      ++serial_buffer_idx;
+      historyPosition = historyCount;
+      redrawLine();
+    }
   }
 
-  int index_of_newline = -1;
-
-  for (int i = 0; i < serial_buffer_idx; i++) {
-//    Serial.println("Checking character at: " + String(i) + " it appears to be: " + String(serial_buffer[i]));
-//    Serial.print("Hex value of character: ");
-//    Serial.print(serial_buffer[i], HEX);
-//    Serial.println();
-    
-    // This is mind boggling that we sometimes
-    // just get \r and not \n and also not \r\n ... 
-    // but hey. why not. :D I inspected the hex values
-    // and this is definitely what's coming over the line.
-    // We try to handle all of the possible combinations.
-    if (serial_buffer[i] == '\n' || serial_buffer[i] == '\r') {
-      //Serial.println("Found \"newline\" at index: " + String(i));
-      index_of_newline = i;
-      if (i == 0) {
-        command_buffer[0] = '\n';
-      }
-    } else if (i == 254) {
-        command_buffer[i] = '\0';
-    } else {
-      command_buffer[i] = serial_buffer[i];
-    }
-  }
-  
-  command_line = command_buffer;
-
-  if (index_of_newline > -1) {
-    // if we got a \r with a \n, treat the \n as the correct newline
-    if (serial_buffer[index_of_newline] == '\r' && serial_buffer[index_of_newline+1] == '\n') {
-      index_of_newline++;
-    }
-    // Move the unconsumed portion of the buffer over
-    // and zero extra bytes.
-    for (int i = index_of_newline + 1; i < 255; i++) {
-      // Copy any characters we have after the newline, if they exist
-      serial_buffer[i - (index_of_newline + 1)] = serial_buffer[i];
-      serial_buffer[i] = '\0';
-    }
-
-    // make sure to set correct buffer index for remaining data
-    serial_buffer_idx = serial_buffer_idx - (index_of_newline + 1);
-
-    command_line.trim();
-    return command_line;
-  } else if (index_of_newline == -1 && serial_buffer_idx == 254) {
-    // flush buffer if we're full; don't let it overrun
-    Serial.println("Serial buffer full! Processing command and flushing buffer.");
-    serial_buffer_idx = 0;
-    for (int i = 0; i < 255; ++i) {
-      serial_buffer[i] = '\0';
-    }
-    command_line.trim();
-    return command_line;
-  } else {
-    return "";
-  }
+  return "";
 }
 
 void CommandLine::main(uint32_t currentTime) {

@@ -42,7 +42,7 @@ This is an early work in progress. It's mostly stable. Some features aren't full
 [X] Added ChannelHop Setting so you can enable or disable channel hopping
 --
 [X] Keyboard - physical keys type into the Add SSID field; Backspace deletes, Enter applies, W/S move through menus, D/Enter select, and A/Backspace go back
-[ ] Serial Console - TODO(jstockdale): Handle arrow keys
+[X] Serial Console - arrow keys move the line cursor and browse recent command history; Backspace/Delete edit the current line
 ```
 I recommend using the excellent [M5Launcher](https://github.com/bmorcelli/M5Stick-Launcher) from @bmorcelli to load this and other firmware from the sd card. This makes development easier and also allows you to quick switch between different useful firmwares (eg. Meshtastic, Marauder, and more!)
 
