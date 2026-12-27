@@ -20,41 +20,47 @@
 </p>
 
 ## Getting Started
+This is a fork of JustCallMeKoko's ESP32Marauder, ported specifically to the LilyGo T-Deck Plus.
 
-This fork ports ESP32 Marauder to the LilyGO T-Deck Plus. See the [ESP32 Marauder wiki](https://github.com/justcallmekoko/ESP32Marauder/wiki) for an overview of the project.
+Check out the project [wiki](https://github.com/justcallmekoko/ESP32Marauder/wiki) for a full overview of the ESP32 Marauder
 
-# T-Deck Plus Edition
-
-The build targets the T-Deck Plus hardware profile, including its GT911 touchscreen and onboard GNSS. The checklist shows implemented firmware features; it does not claim that every peripheral has been physically tested on every board revision.
-
-```text
-[X] Boots and provides the serial CLI
-[X] ST7789 320x240 display and GT911 touchscreen support
-[X] Physical keyboard input for Add SSID and menu navigation
-[X] Serial console line editing, ANSI arrow-key cursor movement, and command history
-[X] GNSS probe for MIA-M10Q at 38400 baud and L76K at 9600 baud
-[X] Trackball navigation
-[X] Battery and SD-card support
-[X] Arduino CLI build for the T-Deck Plus
+# T-Deck Edition
+This is an early work in progress. It's mostly stable. Some features aren't fully working. A quick summary of the current progress is below.
 ```
+[X] Boots
+[X] Serial and CLI both work
+[X] ST7789 Screen works
+[X] GT911 Touch library
+[X] L76K GPS works
+   If it stops working / hangs during initialization, reset your device.
+[X] Battery level works
+[X] SD Card works
+[X] Trackball works
+[X] Headless menu option turns off screen (long press trackball/center button to resume)
+[X] Improved serial console (non-blocking command entry with ANSI arrow-key editing and history)
+[X] Moved Evil Portal files to /portals directory on SD card
+[X] Added ChannelHop Setting so you can enable or disable channel hopping
+--
+[X] Keyboard - physical keys type into the Add SSID field; Backspace deletes, Enter applies, W/S move through menus, D/Enter select, and A/Backspace go back
+[X] Serial Console - ANSI arrow keys move the line cursor and browse recent command history; Backspace/Delete edit the current line
+```
+I recommend using the excellent [M5Launcher](https://github.com/bmorcelli/M5Stick-Launcher) from @bmorcelli to load this and other firmware from the sd card. This makes development easier and also allows you to quick switch between different useful firmwares (eg. Meshtastic, Marauder, and more!)
 
-Use [M5Launcher](https://github.com/bmorcelli/M5Stick-Launcher) to install and switch firmware from the SD card. The serial console’s arrow-key editing expects a terminal that handles ANSI escape sequences.
-
-This is an alpha build. Compilation has been verified; touchscreen, keyboard, SD, radio, battery, and GNSS behavior still depends on the device and has not all been tested on hardware. Use at your own risk.
+Please direct any feedback to the Issues page. This is alpha, pre-release software. And comes with no warranty of fitness or guarantees of any time. Use at your own risk. Thanks! :-)
 
 T-Deck Plus firmware image: [esp32_marauder_v1_1_0_tdeck_plus.bin](Release%20Bins/esp32_marauder_v1_1_0_tdeck_plus.bin)
 
 ## Build the T-Deck Plus Firmware
 
-Install Arduino CLI with Espressif ESP32 core `2.0.14`, then initialize the pinned library submodules and build:
+The Plus target enables the built-in GT911 touch controller and GNSS on GPIO43/44. It detects the GNSS at 38400 baud (MIA-M10Q) or 9600 baud (L76K), since both receiver variants have shipped on T-Deck Plus. The build uses Arduino CLI with Espressif's `esp32:esp32` core 2.0.14 and the libraries checked into this repository. Initialize the pinned library submodules once, then compile:
 
 ```sh
 git submodule update --init --recursive
 tools/build_tdeck_plus.sh
 ```
 
-The image and intermediate files are written to `.build/tdeck-plus/`. The build script includes the linker option needed by this fork’s raw-frame support.
+The generated firmware and build files are written to `.build/tdeck-plus/`. The build script keeps the linker's multiple-definition option because this fork supplies its own `ieee80211_raw_frame_sanity_check` implementation for ESP32 raw-frame support.
 
-## SD Card
+Backspace and Enter use the T-Deck keyboard controller's `0x08` and `0x0D` key-mode events. Older controller firmware may not emit these control events; W/S/A/D menu navigation remains available in character mode.
 
-The firmware image is a `.bin` file for a launcher. Copy it to the SD card’s `downloads` folder, then select it from the launcher. SPI SD card compatibility can vary; the parent T-Deck port reports good results with 32 GB SanDisk Ultra Max Endurance and SanDisk Ultra cards.
+Note on SD Cards: Lots of SD cards that support SPI should work. But many seem to have issues. I have personally had good luck with 32GB SanDisk Ultra Max Endurance and others have reported success with 32GB SanDisk Ultra units as well. Special thanks to GreyFox for helping figure this out!
