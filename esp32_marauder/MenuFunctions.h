@@ -87,6 +87,7 @@ PROGMEM static lv_color_t buf[LV_HOR_RES_MAX * 10];
 
 PROGMEM static void ta_event_cb(lv_obj_t * ta, lv_event_t event);
 PROGMEM static void add_ssid_keyboard_event_cb(lv_obj_t * keyboard, lv_event_t event);
+PROGMEM static void wifi_credentials_keyboard_event_cb(lv_obj_t * keyboard, lv_event_t event);
 PROGMEM static void html_list_cb(lv_obj_t * btn, lv_event_t event);
 PROGMEM static void ap_list_cb(lv_obj_t * btn, lv_event_t event);
 PROGMEM static void at_list_cb(lv_obj_t * btn, lv_event_t event);
@@ -128,6 +129,18 @@ class MenuFunctions
 
     uint32_t initTime = 0;
     uint8_t menu_start_index = 0;
+#ifdef T_DECK
+    enum class Layout : uint8_t { List, Icons, Scroll };
+    Layout layout = Layout::Icons;
+    Menu layoutMenu;
+    int touchEntry = -1;
+    bool touchDown = false;
+    int16_t touchStartY = -1;
+    uint8_t visibleRows() const;
+    void drawDeckMenu();
+    void handleDeckMenu(bool pressed, int16_t x, int16_t y,
+                        bool up, bool down, bool left, bool right, bool open);
+#endif
     uint8_t mini_kb_index = 0;
     uint8_t old_gps_sat_count = 0;
 
@@ -158,6 +171,18 @@ class MenuFunctions
     #endif
     Menu wifiGeneralMenu;
     Menu wifiAPMenu;
+    #ifdef T_DECK
+      Menu diagnosticReportMenu;
+      Menu networkSetupMenu;
+      void findWiFiNetworks();
+      void openDiagnosticReport(const String &title, Menu *parent);
+      void addDiagnosticLine(const String &label);
+      void showChannelSummary();
+      void showWiFiLinkDetails();
+      #ifdef HAS_BT
+        void showPassiveBleSurvey();
+      #endif
+    #endif
     #ifdef HAS_BT
       Menu airtagMenu;
     #endif
@@ -230,6 +255,7 @@ class MenuFunctions
     void selectEPHTMLGFX();
     void updateStatusBar();
     void addSSIDGFX();
+    void addWiFiCredentialsGFX(const String &ssid = String());
     void addAPGFX(String type = "AP");
     void addStationGFX();
     void buildButtons(Menu* menu, int starting_index = 0, String button_name = "");

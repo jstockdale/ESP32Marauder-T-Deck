@@ -1,323 +1,326 @@
 #include "settings.h"
 
+#ifdef T_DECK
+#include <Preferences.h>
+#endif
+
+namespace {
+const size_t SETTINGS_JSON_CAPACITY = 4096;
+const char *SETTINGS_PATH = "/settings.json";
+const char *SETTINGS_TEMP_PATH = "/settings.json.tmp";
+const char *SETTINGS_BACKUP_PATH = "/settings.json.bak";
+
+#ifdef T_DECK
+const char *SETTINGS_NVS_NAMESPACE = "marauder_cfg";
+const char *SETTINGS_NVS_KEY = "settings";
+bool settingsUseNvs = false;
+#endif
+
+bool parseSettings(const String &jsonString, DynamicJsonDocument &json) {
+  if (jsonString.length() == 0) return false;
+  return !deserializeJson(json, jsonString);
+}
+
+bool writeSettingsFile(const String &jsonString) {
+#ifdef T_DECK
+  if (settingsUseNvs) {
+    Preferences preferences;
+    if (!preferences.begin(SETTINGS_NVS_NAMESPACE)) return false;
+    return preferences.putString(SETTINGS_NVS_KEY, jsonString) == jsonString.length();
+  }
+#endif
+  SPIFFS.remove(SETTINGS_TEMP_PATH);
+  File file = SPIFFS.open(SETTINGS_TEMP_PATH, FILE_WRITE);
+  if (!file) return false;
+  const size_t expected = jsonString.length();
+  const size_t written = file.print(jsonString);
+  file.flush();
+  file.close();
+  if (written != expected) {
+    SPIFFS.remove(SETTINGS_TEMP_PATH);
+    return false;
+  }
+
+  // Keep the previous file until the new file is fully written. Restore it if
+  // the final rename fails, so an interrupted update does not lose settings.
+  SPIFFS.remove(SETTINGS_BACKUP_PATH);
+  const bool hadCurrent = SPIFFS.exists(SETTINGS_PATH);
+  if (hadCurrent && !SPIFFS.rename(SETTINGS_PATH, SETTINGS_BACKUP_PATH)) {
+    SPIFFS.remove(SETTINGS_TEMP_PATH);
+    return false;
+  }
+  if (!SPIFFS.rename(SETTINGS_TEMP_PATH, SETTINGS_PATH)) {
+    if (hadCurrent) SPIFFS.rename(SETTINGS_BACKUP_PATH, SETTINGS_PATH);
+    SPIFFS.remove(SETTINGS_TEMP_PATH);
+    return false;
+  }
+  SPIFFS.remove(SETTINGS_BACKUP_PATH);
+  return true;
+}
+
+template <typename T>
+bool ensureSetting(JsonArray settings, const char *name, const char *type,
+                   T value, int minimum, int maximum) {
+  for (JsonVariant item : settings) {
+    if (item["name"].as<String>() == name) return false;
+  }
+  JsonObject item = settings.createNestedObject();
+  item["name"] = name;
+  item["type"] = type;
+  item["value"] = value;
+  item["range"]["min"] = minimum;
+  item["range"]["max"] = maximum;
+  return true;
+}
+
+bool ensureStringSetting(JsonArray settings, const char *name, const char *value) {
+  for (JsonVariant item : settings) {
+    if (item["name"].as<String>() == name) return false;
+  }
+  JsonObject item = settings.createNestedObject();
+  item["name"] = name;
+  item["type"] = "String";
+  item["value"] = value;
+  return true;
+}
+}
+
 String Settings::getSettingsString() {
   return this->json_settings_string;
 }
 
 bool Settings::begin() {
-  if(!SPIFFS.begin(FORMAT_SPIFFS_IF_FAILED)){
-    Serial.println("Settings SPIFFS Mount Failed");
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  // Do not auto-format on a mount error: that could erase saved credentials.
+  const bool spiffsMounted = SPIFFS.begin(false);
+#ifdef T_DECK
+  settingsUseNvs = !spiffsMounted;
+  if (settingsUseNvs) {
+    // The launcher can use a FAT partition table with no SPIFFS partition.
+    Preferences preferences;
+    if (!preferences.begin(SETTINGS_NVS_NAMESPACE)) {
+      Serial.println(F("Could not open NVS settings"));
+      return false;
+    }
+    const bool hasSettings = preferences.isKey(SETTINGS_NVS_KEY);
+    const String nvsJson = hasSettings ? preferences.getString(SETTINGS_NVS_KEY) : String();
+    preferences.end();
+    if (hasSettings && !parseSettings(nvsJson, json)) {
+      Serial.println(F("NVS settings JSON is invalid; keeping it for recovery"));
+      return false;
+    }
+    if (!hasSettings) json.createNestedArray("Settings");
+  } else
+#endif
+  if (!spiffsMounted) {
+    Serial.println(F("Settings SPIFFS mount failed"));
+    return false;
+  } else {
+    if (!SPIFFS.exists(SETTINGS_PATH)) return this->createDefaultSettings(SPIFFS);
+
+    File settingsFile = SPIFFS.open(SETTINGS_PATH, FILE_READ);
+    if (!settingsFile) {
+      Serial.println(F("Could not open settings file"));
+      return false;
+    }
+    const DeserializationError error = deserializeJson(json, settingsFile);
+    settingsFile.close();
+    if (error) {
+      Serial.println(F("Settings JSON is invalid; keeping it for recovery"));
+      return false;
+    }
+  }
+
+  if (!json["Settings"].is<JsonArray>()) {
+    Serial.println(F("Settings JSON is missing its settings array; keeping it for recovery"));
     return false;
   }
 
-  File settingsFile;
+  JsonArray settings = json["Settings"].as<JsonArray>();
+  bool changed = false;
+  changed |= ensureSetting(settings, "ForcePMKID", "bool", true, 0, 1);
+  changed |= ensureSetting(settings, "ForceProbe", "bool", true, 0, 1);
+  changed |= ensureSetting(settings, "SavePCAP", "bool", true, 0, 1);
+  changed |= ensureSetting(settings, "EnableLED", "bool", true, 0, 1);
+  changed |= ensureSetting(settings, "ChannelHop", "bool", true, 0, 1);
+  changed |= ensureSetting(settings, "Tooltips", "bool", true, 0, 1);
+  changed |= ensureStringSetting(settings, "WiFiSSID", "");
+  changed |= ensureStringSetting(settings, "WiFiPassword", "");
+  changed |= ensureSetting(settings, "Brightness", "int", 100, 0, 100);
+  changed |= ensureSetting(settings, "TextScale", "int", 1, 1, 2);
+  changed |= ensureSetting(settings, "MenuLayout", "int", 1, 0, 2);
 
-  //SPIFFS.remove("/settings.json"); // NEED TO REMOVE THIS LINE
-
-  if (SPIFFS.exists("/settings.json")) {
-    settingsFile = SPIFFS.open("/settings.json", FILE_READ);
-    
-    if (!settingsFile) {
-      settingsFile.close();
-      Serial.println(F("Could not find settings file"));
-      if (this->createDefaultSettings(SPIFFS))
-        return true;
-      else
-        return false;    
-    }
+  String jsonString;
+  if (serializeJson(json, jsonString) == 0) return false;
+  if (changed && !writeSettingsFile(jsonString)) {
+    Serial.println(F("Could not migrate settings file"));
+    return false;
   }
-  else {
-    Serial.println("Settings file does not exist");
-    if (this->createDefaultSettings(SPIFFS))
-      return true;
-    else
-      return false;
-  }
-
-  String json_string;
-  DynamicJsonDocument jsonBuffer(1024);
-  DeserializationError error = deserializeJson(jsonBuffer, settingsFile);
-  serializeJson(jsonBuffer, json_string);
-  //Serial.println("Settings: " + (String)json_string + "\n");
-  //this->printJsonSettings(json_string);
-
-  this->json_settings_string = json_string;
-  
+  this->json_settings_string = jsonString;
   return true;
 }
 
 template <typename T>
-T Settings::loadSetting(String key) {}
+T Settings::loadSetting(String key) { return T(); }
 
-// Get type int settings
-template<>
+template <>
 int Settings::loadSetting<int>(String key) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    if (json["Settings"][i]["name"].as<String>() == key)
-      return json["Settings"][i]["value"];
-  }
-
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json)) return 0;
+  for (JsonVariant item : json["Settings"].as<JsonArray>())
+    if (item["name"].as<String>() == key) return item["value"].as<int>();
   return 0;
 }
 
-// Get type string settings
-template<>
+template <>
 String Settings::loadSetting<String>(String key) {
-  //return this->json_settings_string;
-  
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    if (json["Settings"][i]["name"].as<String>() == key)
-      return json["Settings"][i]["value"];
-  }
-
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json)) return "";
+  for (JsonVariant item : json["Settings"].as<JsonArray>())
+    if (item["name"].as<String>() == key) return item["value"].as<String>();
   return "";
 }
 
-// Get type bool settings
-template<>
+template <>
 bool Settings::loadSetting<bool>(String key) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    if (json["Settings"][i]["name"].as<String>() == key)
-      return json["Settings"][i]["value"];
-  }
-
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json)) return false;
+  for (JsonVariant item : json["Settings"].as<JsonArray>())
+    if (item["name"].as<String>() == key) return item["value"].as<bool>();
   return false;
 }
 
-//Get type uint8_t settings
-template<>
+template <>
 uint8_t Settings::loadSetting<uint8_t>(String key) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    if (json["Settings"][i]["name"].as<String>() == key)
-      return json["Settings"][i]["value"];
-  }
-
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json)) return 0;
+  for (JsonVariant item : json["Settings"].as<JsonArray>())
+    if (item["name"].as<String>() == key) return item["value"].as<uint8_t>();
   return 0;
 }
 
 template <typename T>
-T Settings::saveSetting(String key, bool value) {}
+bool Settings::saveSetting(String key, T value) {
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json) || !json["Settings"].is<JsonArray>()) return false;
 
-template<>
-bool Settings::saveSetting<bool>(String key, bool value) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
-  String settings_string;
-
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    if (json["Settings"][i]["name"].as<String>() == key) {
-      json["Settings"][i]["value"] = value;
-
-      Serial.println("Saving setting...");
-
-      File settingsFile = SPIFFS.open("/settings.json", FILE_WRITE);
-
-      if (!settingsFile) {
-        Serial.println(F("Failed to create settings file"));
-        return false;
-      }
-
-      if (serializeJson(json, settingsFile) == 0) {
-        Serial.println(F("Failed to write to file"));
-      }
-      if (serializeJson(json, settings_string) == 0) {
-        Serial.println(F("Failed to write to string"));
-      }
-    
-      // Close the file
-      settingsFile.close();
-    
-      this->json_settings_string = settings_string;
-    
-      this->printJsonSettings(settings_string);
-      
-      return true;
-    }
+  for (JsonVariant item : json["Settings"].as<JsonArray>()) {
+    if (item["name"].as<String>() != key) continue;
+    item["value"] = value;
+    String nextJson;
+    if (serializeJson(json, nextJson) == 0 || !writeSettingsFile(nextJson)) return false;
+    this->json_settings_string = nextJson;
+    return true;
   }
   return false;
 }
 
-bool Settings::toggleSetting(String key) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
+template bool Settings::saveSetting<bool>(String, bool);
+template bool Settings::saveSetting<int>(String, int);
+template bool Settings::saveSetting<uint8_t>(String, uint8_t);
+template bool Settings::saveSetting<String>(String, String);
 
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    if (json["Settings"][i]["name"].as<String>() == key) {
-      if (json["Settings"][i]["value"]) {
-        saveSetting<bool>(key, false);
-        Serial.println("Setting value to false");
-        return false;
-      }
-      else {
-        saveSetting<bool>(key, true);
-        Serial.println("Setting value to true");
-        return true;
-      }
-
-      return false;
+bool Settings::saveWiFiCredentials(String ssid, String password) {
+  if (ssid.length() == 0 || ssid.length() > 32 || password.length() > 63) return false;
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json) || !json["Settings"].is<JsonArray>()) return false;
+  bool foundSsid = false;
+  bool foundPassword = false;
+  for (JsonVariant item : json["Settings"].as<JsonArray>()) {
+    const String name = item["name"].as<String>();
+    if (name == "WiFiSSID") {
+      item["value"] = ssid;
+      foundSsid = true;
+    } else if (name == "WiFiPassword") {
+      item["value"] = password;
+      foundPassword = true;
     }
   }
+  if (!foundSsid || !foundPassword) return false;
+  String nextJson;
+  if (serializeJson(json, nextJson) == 0 || !writeSettingsFile(nextJson)) return false;
+  this->json_settings_string = nextJson;
+  return true;
+}
+
+bool Settings::toggleSetting(String key) {
+  const bool value = !this->loadSetting<bool>(key);
+  this->saveSetting<bool>(key, value);
+  return value;
 }
 
 String Settings::setting_index_to_name(int i) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
-  return json["Settings"][i]["name"];
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json)) return "";
+  JsonArray settings = json["Settings"].as<JsonArray>();
+  if (i < 0 || i >= static_cast<int>(settings.size())) return "";
+  return settings[i]["name"].as<String>();
 }
 
 int Settings::getNumberSettings() {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json)) return 0;
   return json["Settings"].size();
 }
 
 String Settings::getSettingType(String key) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, this->json_settings_string)) {
-    Serial.println("\nCould not parse json");
-  }
-  
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    if (json["Settings"][i]["name"].as<String>() == key)
-      return json["Settings"][i]["type"];
-  }
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(this->json_settings_string, json)) return "";
+  for (JsonVariant item : json["Settings"].as<JsonArray>())
+    if (item["name"].as<String>() == key) return item["type"].as<String>();
+  return "";
 }
 
 void Settings::printJsonSettings(String json_string) {
-  DynamicJsonDocument json(1024); // ArduinoJson v6
-
-  if (deserializeJson(json, json_string)) {
-    Serial.println("\nCould not parse json");
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  if (!parseSettings(json_string, json)) {
+    Serial.println(F("Could not parse settings JSON"));
+    return;
   }
-  
-  Serial.println("Settings\n----------------------------------------------");
-  for (int i = 0; i < json["Settings"].size(); i++) {
-    Serial.println("Name: " + json["Settings"][i]["name"].as<String>());
-    Serial.println("Type: " + json["Settings"][i]["type"].as<String>());
-    Serial.println("Value: " + json["Settings"][i]["value"].as<String>());
-    Serial.println("----------------------------------------------");
+
+  Serial.println(F("Settings\n----------------------------------------------"));
+  for (JsonVariant item : json["Settings"].as<JsonArray>()) {
+    Serial.print(F("Name: "));
+    Serial.println(item["name"].as<String>());
+    Serial.print(F("Type: "));
+    Serial.println(item["type"].as<String>());
+    Serial.print(F("Value: "));
+    const String name = item["name"].as<String>();
+    if (name == "WiFiPassword") Serial.println(F("[redacted]"));
+    else Serial.println(item["value"].as<String>());
+    Serial.println(F("----------------------------------------------"));
   }
 }
 
 bool Settings::createDefaultSettings(fs::FS &fs) {
-  Serial.println(F("Creating default settings file: settings.json"));
-  
-  File settingsFile = fs.open("/settings.json", FILE_WRITE);
+  DynamicJsonDocument json(SETTINGS_JSON_CAPACITY);
+  JsonArray settings = json.createNestedArray("Settings");
+  ensureSetting(settings, "ForcePMKID", "bool", true, 0, 1);
+  ensureSetting(settings, "ForceProbe", "bool", true, 0, 1);
+  ensureSetting(settings, "SavePCAP", "bool", true, 0, 1);
+  ensureSetting(settings, "EnableLED", "bool", true, 0, 1);
+  ensureSetting(settings, "ChannelHop", "bool", true, 0, 1);
+  ensureSetting(settings, "Tooltips", "bool", true, 0, 1);
+  ensureStringSetting(settings, "WiFiSSID", "");
+  ensureStringSetting(settings, "WiFiPassword", "");
+  ensureSetting(settings, "Brightness", "int", 100, 0, 100);
+  ensureSetting(settings, "TextScale", "int", 1, 1, 2);
+  ensureSetting(settings, "MenuLayout", "int", 1, 0, 2);
 
-  if (!settingsFile) {
-    Serial.println(F("Failed to create settings file"));
-    return false;
+  String jsonString;
+  if (serializeJson(json, jsonString) == 0) return false;
+  if (&fs == &SPIFFS) {
+    if (!writeSettingsFile(jsonString)) return false;
+  } else {
+    File file = fs.open(SETTINGS_PATH, FILE_WRITE);
+    if (!file) return false;
+    const size_t written = file.print(jsonString);
+    file.close();
+    if (written != jsonString.length()) return false;
   }
-
-  DynamicJsonDocument jsonBuffer(1024);
-  String settings_string;
-
-  //jsonBuffer["Settings"][0]["name"] = "Channel";
-  //jsonBuffer["Settings"][0]["type"] = "uint8_t";
-  //jsonBuffer["Settings"][0]["value"] = 11;
-  //jsonBuffer["Settings"][0]["range"]["min"] = 1;
-  //jsonBuffer["Settings"][0]["range"]["max"] = 14;
-
-  //jsonBuffer["Settings"][1]["name"] = "Channel Hop Delay";
-  //jsonBuffer["Settings"][1]["type"] = "int";
-  //jsonBuffer["Settings"][1]["value"] = 1;
-  //jsonBuffer["Settings"][1]["range"]["min"] = 1;
-  //jsonBuffer["Settings"][1]["range"]["max"] = 10;
-
-  jsonBuffer["Settings"][0]["name"] = "ForcePMKID";
-  jsonBuffer["Settings"][0]["type"] = "bool";
-  jsonBuffer["Settings"][0]["value"] = true;
-  jsonBuffer["Settings"][0]["range"]["min"] = false;
-  jsonBuffer["Settings"][0]["range"]["max"] = true;
-
-  jsonBuffer["Settings"][1]["name"] = "ForceProbe";
-  jsonBuffer["Settings"][1]["type"] = "bool";
-  jsonBuffer["Settings"][1]["value"] = true;
-  jsonBuffer["Settings"][1]["range"]["min"] = false;
-  jsonBuffer["Settings"][1]["range"]["max"] = true;
-
-  jsonBuffer["Settings"][2]["name"] = "SavePCAP";
-  jsonBuffer["Settings"][2]["type"] = "bool";
-  jsonBuffer["Settings"][2]["value"] = true;
-  jsonBuffer["Settings"][2]["range"]["min"] = false;
-  jsonBuffer["Settings"][2]["range"]["max"] = true;
-
-  jsonBuffer["Settings"][3]["name"] = "EnableLED";
-  jsonBuffer["Settings"][3]["type"] = "bool";
-  jsonBuffer["Settings"][3]["value"] = true;
-  jsonBuffer["Settings"][3]["range"]["min"] = false;
-  jsonBuffer["Settings"][3]["range"]["max"] = true;
-
-  jsonBuffer["Settings"][4]["name"] = "ChannelHop";
-  jsonBuffer["Settings"][4]["type"] = "bool";
-  jsonBuffer["Settings"][4]["value"] = true;
-  jsonBuffer["Settings"][4]["range"]["min"] = false;
-  jsonBuffer["Settings"][4]["range"]["max"] = true;
-
-//  jsonBuffer["Settings"][5]["name"] = "ChannelHopDelayMillis";
-//  jsonBuffer["Settings"][5]["type"] = "int";
-//  jsonBuffer["Settings"][5]["value"] = 500;
-//  jsonBuffer["Settings"][5]["range"]["min"] = 100;
-//  jsonBuffer["Settings"][5]["range"]["max"] = 5000;
-
-  //jsonBuffer.printTo(settingsFile);
-  if (serializeJson(jsonBuffer, settingsFile) == 0) {
-    Serial.println(F("Failed to write to file"));
-  }
-  if (serializeJson(jsonBuffer, settings_string) == 0) {
-    Serial.println(F("Failed to write to string"));
-  }
-
-  // Close the file
-  settingsFile.close();
-
-  this->json_settings_string = settings_string;
-
-  this->printJsonSettings(settings_string);
-
+  this->json_settings_string = jsonString;
   return true;
 }
 
 void Settings::main(uint32_t currentTime) {
-  
 }

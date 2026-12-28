@@ -1,5 +1,9 @@
 #include "SDInterface.h"
-#include "lang_var.h"
+#include <esp_app_format.h>
+#include <esp_ota_ops.h>
+#include <sdkconfig.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 
 
 bool SDInterface::initSD() {
@@ -157,128 +161,239 @@ void SDInterface::listDir(String str_dir){
   }
 }
 
-void SDInterface::runUpdate() {
+namespace {
+constexpr char updatePath[] = "/update.bin";
+
+void updateMessage(const String &message, bool error = false) {
+  Serial.println(message);
   #ifdef HAS_SCREEN
-    display_obj.tft.setTextWrap(false);
-    display_obj.tft.setFreeFont(NULL);
-    display_obj.tft.setCursor(0, TFT_HEIGHT / 3);
-    display_obj.tft.setTextSize(1);
-    display_obj.tft.setTextColor(TFT_WHITE);
-  
-    display_obj.tft.println(F(text15));
+    #ifdef T_DECK
+      static int row = 0;
+      if (row == 0 || row >= 8) {
+        row = 0;
+        display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, 320, 224, 0x0862);
+        display_obj.buildBanner("FIRMWARE UPDATE", 0);
+      }
+      display_obj.tft.setCursor(8, 43 + row * 18);
+      display_obj.tft.setTextWrap(true);
+      display_obj.tft.setTextColor(error ? TFT_RED : TFT_WHITE, 0x0862);
+      display_obj.tft.println(message);
+      ++row;
+    #else
+      display_obj.tft.setTextColor(error ? TFT_RED : TFT_WHITE, TFT_BLACK);
+      display_obj.tft.println(message);
+    #endif
   #endif
-  File updateBin = SD.open("/update.bin");
-  if (updateBin) {
-    if(updateBin.isDirectory()){
-      #ifdef HAS_SCREEN
-        display_obj.tft.setTextColor(TFT_RED);
-        display_obj.tft.println(F(text_table2[0]));
-      #endif
-      Serial.println(F("Error, could not find \"update.bin\""));
-      #ifdef HAS_SCREEN
-        display_obj.tft.setTextColor(TFT_WHITE);
-      #endif
-      updateBin.close();
-      return;
-    }
-
-    size_t updateSize = updateBin.size();
-
-    if (updateSize > 0) {
-      #ifdef HAS_SCREEN
-        display_obj.tft.println(F(text_table2[1]));
-      #endif
-      Serial.println(F("Starting update over SD. Please wait..."));
-      this->performUpdate(updateBin, updateSize);
-    }
-    else {
-      #ifdef HAS_SCREEN
-        display_obj.tft.setTextColor(TFT_RED);
-        display_obj.tft.println(F(text_table2[2]));
-      #endif
-      Serial.println(F("Error, file is empty"));
-      #ifdef HAS_SCREEN
-        display_obj.tft.setTextColor(TFT_WHITE);
-      #endif
-      return;
-    }
-
-    updateBin.close();
-    
-      // whe finished remove the binary from sd card to indicate end of the process
-    #ifdef HAS_SCREEN
-      display_obj.tft.println(F(text_table2[3]));
-    #endif
-    Serial.println(F("rebooting..."));
-    //SD.remove("/update.bin");      
-    delay(1000);
-    ESP.restart();
-  }
-  else {
-    #ifdef HAS_SCREEN
-      display_obj.tft.setTextColor(TFT_RED);
-      display_obj.tft.println(F(text_table2[4]));
-    #endif
-    Serial.println(F("Could not load update.bin from sd root"));
-    #ifdef HAS_SCREEN
-      display_obj.tft.setTextColor(TFT_WHITE);
-    #endif
-  }
 }
 
-void SDInterface::performUpdate(Stream &updateSource, size_t updateSize) {
-  if (Update.begin(updateSize)) {   
-    #ifdef HAS_SCREEN
-      display_obj.tft.println(text_table2[5] + String(updateSize));
-      display_obj.tft.println(F(text_table2[6]));
-    #endif
-    size_t written = Update.writeStream(updateSource);
-    if (written == updateSize) {
-      #ifdef HAS_SCREEN
-        display_obj.tft.println(text_table2[7] + String(written) + text_table2[10]);
-      #endif
-      Serial.println("Written : " + String(written) + " successfully");
-    }
-    else {
-      #ifdef HAS_SCREEN
-        display_obj.tft.println(text_table2[8] + String(written) + "/" + String(updateSize) + text_table2[9]);
-      #endif
-      Serial.println("Written only : " + String(written) + "/" + String(updateSize) + ". Retry?");
-    }
-    if (Update.end()) {
-      Serial.println("OTA done!");
-      if (Update.isFinished()) {
-        #ifdef HAS_SCREEN
-          display_obj.tft.println(F(text_table2[11]));
-        #endif
-        Serial.println(F("Update successfully completed. Rebooting."));
-      }
-      else {
-        #ifdef HAS_SCREEN
-          display_obj.tft.setTextColor(TFT_RED);
-          display_obj.tft.println(text_table2[12]);
-        #endif
-        Serial.println("Update not finished? Something went wrong!");
-        #ifdef HAS_SCREEN
-          display_obj.tft.setTextColor(TFT_WHITE);
-        #endif
-      }
-    }
-    else {
-      #ifdef HAS_SCREEN
-        display_obj.tft.println(text_table2[13] + String(Update.getError()));
-      #endif
-      Serial.println("Error Occurred. Error #: " + String(Update.getError()));
+bool isNativeAppImage(File &file) {
+  esp_image_header_t header;
+  uint32_t appMagic;
+  constexpr uint32_t appMagicOffset = sizeof(header) + sizeof(esp_image_segment_header_t);
+  return file.read(reinterpret_cast<uint8_t *>(&header), sizeof(header)) == sizeof(header)
+      && header.magic == ESP_IMAGE_HEADER_MAGIC
+      && header.segment_count > 0
+      && header.segment_count <= ESP_IMAGE_MAX_SEGMENTS
+      && header.chip_id == CONFIG_IDF_FIRMWARE_CHIP_ID
+      && file.seek(appMagicOffset)
+      && file.read(reinterpret_cast<uint8_t *>(&appMagic), sizeof(appMagic)) == sizeof(appMagic)
+      && appMagic == ESP_APP_DESC_MAGIC_WORD
+      && file.seek(0);
+}
+
+bool beginNativeImageUpdate(size_t imageSize) {
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  const esp_partition_t *target = esp_ota_get_next_update_partition(nullptr);
+  if (!running || !target || target->address == running->address || imageSize == 0 || imageSize > target->size) {
+    updateMessage(F("No compatible OTA app slot or image size."), true);
+    return false;
+  }
+  if (!Update.begin(imageSize, U_FLASH)) {
+    updateMessage(F("Could not open the OTA app slot."), true);
+    updateMessage(Update.errorString(), true);
+    return false;
+  }
+  return true;
+}
+}
+
+void SDInterface::runUpdate() {
+  #ifdef HAS_SCREEN
+    display_obj.tft.setTextWrap(true);
+    display_obj.tft.setFreeFont(NULL);
+    display_obj.tft.setCursor(4, TFT_HEIGHT / 3);
+    display_obj.tft.setTextSize(1);
+  #endif
+
+  if (!this->supported) {
+    updateMessage(F("SD card unavailable. Insert and restart."), true);
+    return;
+  }
+
+  File updateBin = SD.open(updatePath, FILE_READ);
+  if (!updateBin || updateBin.isDirectory()) {
+    updateMessage(F("Put the board's app .bin at /update.bin"), true);
+    updateMessage(F("Use the root of the SD card."));
+    return;
+  }
+
+  const size_t updateSize = updateBin.size();
+  if (!isNativeAppImage(updateBin)) {
+    updateMessage(F("Invalid app image for this ESP chip."), true);
+    updateMessage(F("Use the board's standalone app .bin."));
+    return;
+  }
+
+  const esp_partition_t *running = esp_ota_get_running_partition();
+  const esp_partition_t *target = esp_ota_get_next_update_partition(nullptr);
+  if (!running || !target || target->address == running->address) {
+    updateMessage(F("No separate OTA app slot is available."), true);
+    return;
+  }
+  if (updateSize > target->size) {
+    updateMessage(F("App image exceeds OTA slot size."), true);
+    return;
+  }
+
+  updateMessage(F("Installing /update.bin. Keep power on."));
+  const bool installed = this->performUpdate(updateBin, updateSize);
+  updateBin.close();
+  if (!installed) return;
+
+  updateMessage(F("Update complete. Restarting..."));
+  delay(1000);
+  ESP.restart();
+}
+
+bool SDInterface::performUpdate(File &updateSource, size_t updateSize) {
+  if (!beginNativeImageUpdate(updateSize)) return false;
+
+  uint8_t block[1024];
+  size_t written = 0;
+  while (written < updateSize) {
+    const size_t remaining = updateSize - written;
+    const size_t count = remaining < sizeof(block) ? remaining : sizeof(block);
+    if (updateSource.read(block, count) != count) {
+      Update.abort();
+      updateMessage(F("SD read incomplete. Update aborted."), true);
+      return false;
     }
 
+    const size_t stored = Update.write(block, count);
+    if (stored != count || Update.hasError()) {
+      const String reason = Update.errorString();
+      if (Update.isRunning()) Update.abort();
+      updateMessage(F("Flash write incomplete. Update aborted."), true);
+      updateMessage(reason, true);
+      return false;
+    }
+    written += stored;
+    yield();
   }
-  else
-  {
-    #ifdef HAS_SCREEN
-      display_obj.tft.println(text_table2[14]);
-    #endif
-    Serial.println("Not enough space to begin OTA");
+
+  if (!Update.isFinished() || !Update.end(false)) {
+    const String reason = Update.errorString();
+    if (Update.isRunning()) Update.abort();
+    updateMessage(F("Could not verify and activate the app."), true);
+    updateMessage(reason, true);
+    return false;
   }
+  return true;
+}
+
+void SDInterface::runRepoUpdate() {
+  if (WiFi.status() != WL_CONNECTED) {
+    updateMessage(F("Connect Wi-Fi before checking GitHub."), true);
+    return;
+  }
+  updateMessage(F("Checking your GitHub fork..."));
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  const char *api = "https://api.github.com/repos/jstockdale/ESP32Marauder-T-Deck/releases/latest";
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  http.addHeader("Accept", "application/vnd.github+json");
+  http.addHeader("User-Agent", "ESP32Marauder-T-Deck");
+  if (!http.begin(client, api)) {
+    updateMessage(F("Could not start GitHub request."), true);
+    return;
+  }
+  const int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    updateMessage(code == HTTP_CODE_NOT_FOUND
+      ? F("Your fork has no published release yet.") : F("GitHub release check failed."), true);
+    http.end();
+    return;
+  }
+  String json = http.getString();
+  http.end();
+  const int assetName = json.indexOf("T-Deck-Plus-Menu-WiFi.bin");
+  if (assetName < 0) {
+    updateMessage(F("Latest fork release has no T-Deck Plus image."), true);
+    return;
+  }
+  const int urlKey = json.indexOf("browser_download_url", assetName);
+  const int colon = urlKey < 0 ? -1 : json.indexOf(':', urlKey);
+  const int quote1 = colon < 0 ? -1 : json.indexOf('"', colon + 1);
+  const int quote2 = quote1 < 0 ? -1 : json.indexOf('"', quote1 + 1);
+  if (quote1 < 0 || quote2 < 0) {
+    updateMessage(F("Release download URL is invalid."), true);
+    return;
+  }
+  String url = json.substring(quote1 + 1, quote2);
+  const int expectedSize = json.indexOf("size", assetName);
+  const int sizeColon = expectedSize < 0 ? -1 : json.indexOf(':', expectedSize);
+  const int imageSize = sizeColon < 0 ? -1 : json.substring(sizeColon + 1).toInt();
+  if (imageSize <= 0) {
+    updateMessage(F("Release image size is invalid."), true);
+    return;
+  }
+  updateMessage(F("Downloading T-Deck Plus firmware..."));
+  WiFiClientSecure downloadClient;
+  downloadClient.setInsecure();
+  HTTPClient download;
+  download.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  download.addHeader("User-Agent", "ESP32Marauder-T-Deck");
+  if (!download.begin(downloadClient, url)) {
+    updateMessage(F("Could not start firmware download."), true);
+    return;
+  }
+  const int downloadCode = download.GET();
+  if (downloadCode != HTTP_CODE_OK || download.getSize() != imageSize) {
+    updateMessage(F("Firmware download failed or size mismatched."), true);
+    download.end();
+    return;
+  }
+  if (!beginNativeImageUpdate(imageSize)) {
+    download.end();
+    return;
+  }
+  WiFiClient *stream = download.getStreamPtr();
+  uint8_t block[1024];
+  size_t written = 0;
+  while (written < static_cast<size_t>(imageSize)) {
+    const size_t want = min(sizeof(block), static_cast<size_t>(imageSize) - written);
+    const int available = stream->available();
+    if (available <= 0) {
+      if (!download.connected()) break;
+      delay(5);
+      continue;
+    }
+    const size_t amount = min(want, static_cast<size_t>(available));
+    const int got = stream->readBytes(block, amount);
+    if (got != static_cast<int>(amount) || Update.write(block, amount) != amount) break;
+    written += amount;
+    yield();
+  }
+  download.end();
+  if (written != static_cast<size_t>(imageSize) || !Update.isFinished() || !Update.end(false)) {
+    if (Update.isRunning()) Update.abort();
+    updateMessage(F("Download or OTA verification failed."), true);
+    return;
+  }
+  updateMessage(F("GitHub update installed. Restarting..."));
+  delay(1000);
+  ESP.restart();
 }
 
 bool SDInterface::checkDetectPin() {

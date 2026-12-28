@@ -32,8 +32,8 @@ bool Trackball::menuPress(int button){
   {
     uint8_t xx=1;
     uint8_t yy=1;
-    xx += trackball_left_count;
-    xx -= trackball_right_count;
+    xx -= trackball_left_count;
+    xx += trackball_right_count;
     yy -= trackball_up_count;
     yy += trackball_down_count;
     if(xx==1 && yy==1) {

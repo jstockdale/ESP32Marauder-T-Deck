@@ -1,0 +1,308 @@
+#include "MenuFunctions.h"
+
+#ifdef T_DECK
+
+namespace {
+struct EntryBounds {
+  int x, y, width, height;
+};
+
+EntryBounds entryBounds(int layout, int slot) {
+  if (layout == 1) return {8 + (slot % 2) * 155, 47 + (slot / 2) * 51, 149, 47};
+  return {8, 47 + slot * 30, 304, 27};
+}
+
+constexpr uint16_t background = 0x0862;
+constexpr uint16_t panel = 0x18E4;
+constexpr uint16_t accent = 0xC629;
+constexpr uint16_t panelEdge = 0x32A6;
+constexpr uint16_t selectedPanel = 0x2940;
+const char *const layoutNames[] = {"List", "Icons", "Scroll"};
+}
+
+uint8_t MenuFunctions::visibleRows() const {
+  return layout == Layout::Icons ? 6 : 5;
+}
+
+void MenuFunctions::drawDeckMenu() {
+  if (!current_menu || !current_menu->list) return;
+  auto &tft = display_obj.tft;
+  auto *menu = current_menu;
+  const int count = menu->list->size();
+  const int rows = visibleRows();
+  const int view = static_cast<int>(layout);
+  menu->selected = constrain(static_cast<int>(menu->selected), 0, max(0, count - 1));
+  const int selected = menu->selected;
+  menu_start_index = layout == Layout::Scroll
+      ? constrain(selected - rows / 2, 0, max(0, count - rows))
+      : (selected / rows) * rows;
+
+  tft.setFreeFont(nullptr);
+  tft.setTextWrap(false);
+  tft.setTextSize(1);
+  tft.setTextDatum(TL_DATUM);
+  tft.fillRect(0, STATUS_BAR_WIDTH, 320, 240 - STATUS_BAR_WIDTH, background);
+  drawStatusBar();
+  tft.fillRect(0, 16, 320, 27, panel);
+  tft.fillRect(0, 42, 320, 2, accent);
+  tft.fillRoundRect(5, 20, 34, 20, 3, menu->parentMenu ? panelEdge : accent);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(menu->parentMenu ? TFT_WHITE : background,
+                   menu->parentMenu ? panelEdge : accent);
+  tft.drawString(menu->parentMenu ? "<" : "M", 22, 30, 2);
+  tft.setTextDatum(ML_DATUM);
+  tft.setTextColor(TFT_WHITE, panel);
+  String title = menu == &mainMenu ? "MARAUDER" : menu->name;
+  while (title.length() && tft.textWidth(title, 2) > 202) title.remove(title.length() - 1);
+  tft.drawString(title, 46, 29, 2);
+  if (count) {
+    tft.setTextDatum(TR_DATUM);
+    tft.setTextColor(accent, panel);
+    tft.drawString(String(selected + 1) + "/" + String(count), 312, 21, 2);
+    tft.setTextDatum(TL_DATUM);
+  }
+
+  if (layout == Layout::Icons) {
+    const bool home = menu == &mainMenu;
+    const char *const captions[] = {"WI-FI", "BT", "DEVICE", "SETTINGS", "HEADLESS", "REBOOT"};
+    Menu *const preview[] = {&wifiMenu, &bluetoothMenu, &deviceMenu, &settingsMenu, nullptr, nullptr};
+    for (int slot = 0; slot < rows && menu_start_index + slot < count; ++slot) {
+      const int index = menu_start_index + slot;
+      const int y = 47 + slot * 25;
+      const bool focused = index == selected;
+      const uint16_t fill = focused ? selectedPanel : panel;
+      tft.fillRoundRect(7, y, 101, 23, 3, fill);
+      tft.drawRoundRect(7, y, 101, 23, 3, focused ? accent : panelEdge);
+      const auto node = menu->list->get(index);
+      if (node.icon < 36 && node.icon != 0)
+        tft.drawXBitmap(14, y + 1, menu_icons[node.icon], 22, 22, focused ? accent : TFT_WHITE);
+      else {
+        tft.setTextColor(focused ? accent : TFT_LIGHTGREY, fill);
+        tft.drawString(String(index + 1), 18, y + 8, 1);
+      }
+      tft.setTextColor(focused ? accent : TFT_WHITE, fill);
+      tft.setTextDatum(ML_DATUM);
+      String railLabel = home ? String(captions[index]) : node.name;
+      while (railLabel.length() && tft.textWidth(railLabel, 1) > 64)
+        railLabel.remove(railLabel.length() - 1);
+      tft.drawString(railLabel, 40, y + 12, 1);
+    }
+
+    tft.fillRoundRect(114, 47, 199, 151, 4, panel);
+    tft.drawRoundRect(114, 47, 199, 151, 4, panelEdge);
+    tft.fillRect(115, 73, 197, 2, accent);
+    tft.setTextColor(TFT_WHITE, panel);
+    tft.setTextDatum(ML_DATUM);
+    String panelTitle = home ? String(captions[min(selected, 5)]) : menu->name;
+    while (panelTitle.length() && tft.textWidth(panelTitle, 2) > 156)
+      panelTitle.remove(panelTitle.length() - 1);
+    tft.drawString(panelTitle, 122, 60, 2);
+    tft.setTextColor(accent, panel);
+    tft.drawString("///", 284, 60, 2);
+
+    if (home && selected < 4 && preview[selected] && preview[selected]->list) {
+      const int previewCount = preview[selected]->list->size();
+      int shown = 0;
+      for (int index = 1; index < previewCount && shown < 4; ++index) {
+        String label = preview[selected]->list->get(index).name;
+        while (label.length() && tft.textWidth(label, 2) > 170) label.remove(label.length() - 1);
+        tft.setTextColor(shown == 0 ? accent : TFT_WHITE, panel);
+        tft.drawString(label, 124, 88 + shown * 20, 2);
+        ++shown;
+      }
+      if (!shown) {
+        tft.setTextColor(TFT_LIGHTGREY, panel);
+        tft.drawString("Open menu", 124, 97, 2);
+      }
+    } else if (home) {
+      tft.setTextColor(TFT_LIGHTGREY, panel);
+      tft.drawString(selected == 4 ? "Turn display off" : "Restart device", 124, 98, 2);
+      tft.drawString("Select to continue", 124, 122, 1);
+    } else {
+      tft.setTextColor(accent, panel);
+      tft.drawString("SELECTED TOOL", 124, 88, 1);
+      String label = menu->list->get(selected).name;
+      while (label.length() && tft.textWidth(label, 2) > 176)
+        label.remove(label.length() - 1);
+      tft.setTextColor(TFT_WHITE, panel);
+      tft.drawString(label, 124, 111, 2);
+      tft.setTextColor(TFT_LIGHTGREY, panel);
+      tft.drawString(String(selected + 1) + " OF " + String(count), 124, 138, 1);
+    }
+    tft.fillRoundRect(205, 169, 99, 22, 3, home && selected == 5 ? accent : selectedPanel);
+    tft.drawRoundRect(205, 169, 99, 22, 3, accent);
+    tft.setTextColor(home && selected == 5 ? background : TFT_WHITE,
+                     home && selected == 5 ? accent : selectedPanel);
+    tft.setTextDatum(MC_DATUM);
+    tft.drawString(home && selected == 5 ? "RESTART" : "OPEN", 254, 180, 2);
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextColor(TFT_LIGHTGREY, background);
+    tft.drawString("Tap item or Enter to open", 9, 204, 1);
+    tft.fillRect(0, 215, 320, 25, panel);
+    tft.drawFastHLine(0, 215, 320, panelEdge);
+    tft.setTextColor(menu->parentMenu ? TFT_WHITE : TFT_DARKGREY, panel);
+    tft.drawString("< BACK", 8, 224, 1);
+    tft.setTextColor(TFT_WHITE, panel);
+    tft.drawString("PREV", 108, 224, 1);
+    tft.drawString("NEXT >", 264, 224, 1);
+    tft.setTextColor(accent, panel);
+    tft.drawString(String(menu_start_index / rows + 1) + "/" +
+                   String(max(1, (count + rows - 1) / rows)), 206, 224, 1);
+    return;
+  }
+
+  const bool large = settings_obj.loadSetting<int>("TextScale") == 2;
+  const int font = large && layout != Layout::Icons ? 4 : 2;
+  for (int slot = 0; slot < rows && menu_start_index + slot < count; ++slot) {
+    const int index = menu_start_index + slot;
+    const auto node = menu->list->get(index);
+    const auto bounds = entryBounds(view, slot);
+    const bool focused = index == selected;
+    const uint16_t fill = focused ? selectedPanel : panel;
+    tft.fillRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 4, fill);
+    tft.drawRoundRect(bounds.x, bounds.y, bounds.width, bounds.height, 4,
+                      focused ? accent : panelEdge);
+    tft.setTextColor(TFT_WHITE, fill);
+    String label = node.name;
+    if (menu == &settingsMenu) {
+      if (label == "Menu layout") label += String("  ") + layoutNames[view];
+      else if (label == "Backlight brightness") label += "  " + String(settings_obj.loadSetting<int>("Brightness")) + "%";
+      else if (label == "Text scale") label += large ? "  Large" : "  Compact";
+      else if (label == "Wi-Fi credentials") label += settings_obj.loadSetting<String>("WiFiSSID").length() == 0 ? "  Not set" : "  Saved";
+      else if (settings_obj.getSettingType(label) == "bool") label += settings_obj.loadSetting<bool>(label) ? "  On" : "  Off";
+    }
+    const bool tiles = layout == Layout::Icons;
+    const int x = tiles ? bounds.x + 35 : bounds.x + 10;
+    const int y = tiles ? bounds.y + 13 : bounds.y + bounds.height / 2;
+    if (tiles && node.icon < 36 && node.icon != 0) {
+      tft.drawXBitmap(bounds.x + 7, bounds.y + 11, menu_icons[node.icon], 22, 22,
+                      focused ? accent : TFT_WHITE);
+    } else if (tiles) {
+      tft.drawRoundRect(bounds.x + 7, bounds.y + 11, 24, 21, 3, accent);
+      tft.setTextDatum(MC_DATUM);
+      tft.drawString(String(index + 1), bounds.x + 19, bounds.y + 21, 1);
+    }
+    if (!tiles) {
+      tft.fillRect(bounds.x, bounds.y + 4, 3, bounds.height - 8, accent);
+    }
+    const int available = bounds.width - (tiles ? 43 : 40);
+    if (tft.textWidth(label, font) > available) {
+      while (label.length() && tft.textWidth(label + "...", font) > available)
+        label.remove(label.length() - 1);
+      label += "...";
+    }
+    tft.setTextDatum(ML_DATUM);
+    tft.drawString(label, x, y, font);
+    if (tiles && menu == &mainMenu) {
+      const char *const captions[] = {"NETWORK", "RADIO", "HARDWARE", "DISPLAY", "SCREEN OFF", "RESTART"};
+      tft.setTextColor(focused ? accent : TFT_LIGHTGREY, fill);
+      tft.drawString(captions[index], x, bounds.y + 31, 1);
+    }
+  }
+
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(TFT_LIGHTGREY, background);
+  if (settings_obj.loadSetting<bool>("Tooltips") && count) {
+    const String item = menu->list->get(selected).name;
+    String hint = item;
+    if (item == "Menu layout") hint = "Choose List, Icons or Scroll";
+    if (item == "Channel summary") hint = "Observed APs by channel";
+    if (item == "Wi-Fi link details") hint = "IP, channel and signal";
+    while (hint.length() && tft.textWidth(hint, 1) > 304) hint.remove(hint.length() - 1);
+    tft.drawString(hint, 8, 204, 1);
+  }
+  tft.fillRect(0, 215, 320, 25, panel);
+  tft.drawFastHLine(0, 215, 320, panelEdge);
+  tft.setTextColor(menu->parentMenu ? TFT_WHITE : TFT_DARKGREY, panel);
+  tft.drawString("< BACK", 8, 224, 1);
+  tft.setTextColor(TFT_WHITE, panel);
+  tft.drawString("PREV", 108, 224, 1);
+  tft.drawString("NEXT >", 264, 224, 1);
+  tft.setTextColor(accent, panel);
+  tft.drawString(String(menu_start_index / rows + 1) + "/" +
+                 String(max(1, (count + rows - 1) / rows)), 206, 224, 1);
+}
+
+void MenuFunctions::handleDeckMenu(bool pressed, int16_t x, int16_t y,
+                                   bool up, bool down, bool left, bool right, bool open) {
+  if (!current_menu || !current_menu->list || !current_menu->list->size() ||
+      display_obj.headless_mode) return;
+  auto *menu = current_menu;
+  const int count = menu->list->size();
+  if (pressed) {
+    if (!touchDown) {
+      touchEntry = -1;
+      touchStartY = y;
+      if (layout == Layout::Icons && x >= 7 && x < 109 &&
+          y >= 47 && y < 197) touchEntry = min(count - 1, menu_start_index + (y - 47) / 25);
+      else if (layout == Layout::Icons && x >= 114 &&
+               y >= 47 && y < 198) touchEntry = -5;
+      else if (x >= 0 && x < 43 && y >= 16 && y < 44 && menu->parentMenu) touchEntry = -2;
+      else if (y >= 215 && x < 88 && menu->parentMenu) touchEntry = -2;
+      else if (y >= 215 && x >= 88 && x < 176) touchEntry = -3;
+      else if (y >= 215 && x >= 242) touchEntry = -4;
+      else
+      for (int slot = 0; slot < visibleRows() && menu_start_index + slot < count; ++slot) {
+        const auto bounds = entryBounds(static_cast<int>(layout), slot);
+        if (x >= bounds.x && x < bounds.x + bounds.width &&
+            y >= bounds.y && y < bounds.y + bounds.height) {
+          touchEntry = menu_start_index + slot;
+          break;
+        }
+      }
+    } else if (touchStartY >= 0 && y >= 0 && abs(y - touchStartY) > 34) {
+      touchEntry = y < touchStartY ? -4 : -3;
+    }
+    touchDown = true;
+    return;
+  }
+  if (touchDown) {
+    touchDown = false;
+    touchStartY = -1;
+    const int entry = touchEntry;
+    touchEntry = -1;
+    if (entry == -2 && menu->parentMenu) {
+      changeMenu(menu->parentMenu);
+      return;
+    }
+    if (entry == -5) {
+      const auto action = menu->list->get(menu->selected).callable;
+      if (action) action();
+      return;
+    }
+    if (entry == -3 || entry == -4) {
+      menu->selected = constrain(static_cast<int>(menu->selected) +
+                                 (entry == -4 ? visibleRows() : -visibleRows()), 0, count - 1);
+      drawDeckMenu();
+      return;
+    }
+    if (entry >= 0 && entry < count) {
+      menu->selected = entry;
+      const auto action = menu->list->get(entry).callable;
+      if (action) action();
+      return;
+    }
+  }
+
+  int next = menu->selected;
+  const int step = 1;
+  if (up || trackball_obj.menuPress(TRACKBALL_UP)) next = max(0, next - step);
+  else if (down || trackball_obj.menuPress(TRACKBALL_DOWN)) next = min(count - 1, next + step);
+  else if (layout == Layout::Icons) {
+    if (left || trackball_obj.menuPress(TRACKBALL_LEFT)) {
+      next = max(0, next - visibleRows());
+    } else if (right || trackball_obj.menuPress(TRACKBALL_RIGHT)) {
+      next = min(count - 1, next + visibleRows());
+    }
+  }
+  if (next != menu->selected) {
+    menu->selected = next;
+    drawDeckMenu();
+  }
+  if (open) {
+    const auto action = menu->list->get(menu->selected).callable;
+    if (action) action();
+  }
+}
+
+#endif

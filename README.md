@@ -13,6 +13,13 @@ Copy the file to the SD card’s `downloads` folder, then select it in your laun
 - Serial CLI with line editing, arrow-key cursor movement, and command history
 - GNSS detection for MIA-M10Q at 38400 baud and L76K at 9600 baud
 
+## Guides
+
+- [Using the T-Deck Plus](docs/TEACHING_GUIDE.md)
+- [Installing and updating firmware](docs/INSTALL_GUIDE.md)
+
+The working tree adds **Settings → Menu layout** (List, Icons or Scroll) and **Settings → Find Wi-Fi networks** for choosing a network and saving its credentials.
+
 ## Build
 
 Use Arduino CLI with Espressif ESP32 core `2.0.14`:

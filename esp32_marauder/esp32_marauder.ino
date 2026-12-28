@@ -9,7 +9,30 @@ https://www.online-utility.org/image/convert/to/XBM
 #include "configs.h"
 #include "TouchDrvGT911.hpp"
 
-TouchDrvGT911 touch;
+extern TouchDrvGT911 touch;
+#ifdef T_DECK
+  bool tdeck_touch_available = false;
+  static int tdeck_brightness = 100;
+
+  void setTDeckBacklight(int percent) {
+    digitalWrite(TFT_BL, LOW);
+    delay(3);
+    if (percent == 0) return;
+
+    const int level = (constrain(percent, 1, 100) * 16 + 99) / 100;
+    digitalWrite(TFT_BL, HIGH);
+    delayMicroseconds(30);
+    for (int step = level; step < 16; ++step) {
+      digitalWrite(TFT_BL, LOW);
+      digitalWrite(TFT_BL, HIGH);
+    }
+  }
+
+  void setTDeckBrightness(int percent) {
+    tdeck_brightness = constrain(percent, 20, 100);
+    setTDeckBacklight(tdeck_brightness);
+  }
+#endif
 
 
 #ifndef HAS_SCREEN
@@ -74,10 +97,10 @@ TouchDrvGT911 touch;
 //    void IRAM_ATTR ISR_right();
 
     bool trackball_interrupted = false;
-    int8_t trackball_up_count = 0;
-    int8_t trackball_down_count = 0;
-    int8_t trackball_left_count = 0;
-    int8_t trackball_right_count = 0;
+    int trackball_up_count = 0;
+    int trackball_down_count = 0;
+    int trackball_left_count = 0;
+    int trackball_right_count = 0;
     void IRAM_ATTR ISR_up()   { trackball_interrupted = true; trackball_up_count = 1;   }
     void IRAM_ATTR ISR_down() { trackball_interrupted = true; trackball_down_count = 1; }
     void IRAM_ATTR ISR_left() { trackball_interrupted = true; trackball_left_count = 1; }
@@ -164,7 +187,9 @@ void backlightOn() {
       digitalWrite(TFT_BL, LOW);
     #endif
   
-    #ifndef MARAUDER_MINI
+    #ifdef T_DECK
+      setTDeckBacklight(tdeck_brightness);
+    #elif !defined(MARAUDER_MINI)
       digitalWrite(TFT_BL, HIGH);
     #endif
   #endif
@@ -200,6 +225,7 @@ void setup()
   
   // Preset SPI CS pins to avoid bus conflicts
   #ifdef HAS_SCREEN
+    pinMode(TFT_CS, OUTPUT);
     digitalWrite(TFT_CS, HIGH);
   #endif
   
@@ -217,12 +243,28 @@ void setup()
 
   Serial.println("ESP-IDF version is: " + String(esp_get_idf_version()));
 
+  #ifdef T_DECK
+    // Enable the board peripheral rail before initializing the LCD and touch controller.
+    pinMode(BOARD_POWERON, OUTPUT);
+    digitalWrite(BOARD_POWERON, HIGH);
+    pinMode(RADIO_CS_PIN, OUTPUT);
+    digitalWrite(RADIO_CS_PIN, HIGH);
+    delay(20);
+  #endif
+
   #ifdef HAS_SCREEN
     display_obj.RunSetup();
     display_obj.tft.setTextColor(TFT_WHITE, TFT_BLACK);
   #endif
 
-  backlightOff();
+  #ifdef T_DECK
+    display_obj.tft.fillScreen(TFT_BLACK);
+    display_obj.tft.drawCentreString("Starting T-Deck Plus...", 160, 110, 2);
+    backlightOn();
+    Serial.println(F("T-Deck LCD initialized"));
+  #else
+    backlightOff();
+  #endif
 
   // Draw the title screen
   /*
@@ -238,31 +280,20 @@ void setup()
   #ifdef T_DECK
     pinMode(BOARD_TOUCH_INT, INPUT);
 
-    //! The board peripheral power control pin needs to be set to HIGH when using the peripheral
-    pinMode(BOARD_POWERON, OUTPUT);
-    digitalWrite(BOARD_POWERON, HIGH);
-
     Wire.begin(BOARD_I2C_SDA, BOARD_I2C_SCL);
 
 
     touch.setPins(-1, BOARD_TOUCH_INT);
-    if (!touch.begin(Wire, GT911_SLAVE_ADDRESS_L)) {
-        while (1) {
-            Serial.println("Failed to find GT911 - check your wiring!");
-            delay(1000);
-        }
+    tdeck_touch_available = touch.begin(Wire, GT911_SLAVE_ADDRESS_L)
+                            || touch.begin(Wire, GT911_SLAVE_ADDRESS_H);
+    if (tdeck_touch_available) {
+      touch.setMaxCoordinates(320, 240);
+      touch.setSwapXY(true);
+      touch.setMirrorXY(false, true);
+      Serial.println(F("GT911 touchscreen initialized"));
+    } else {
+      Serial.println(F("GT911 unavailable. Continuing with keyboard and trackball"));
     }
-
-    Serial.println("Init GT911 Sensor success!");
-
-    // Set touch max xy
-    touch.setMaxCoordinates(320, 240);
-
-    // Set swap xy
-    touch.setSwapXY(true);
-
-    // Set mirror xy
-    touch.setMirrorXY(false, true);
 
     // Setup trackball interrupt handlers
     Serial.println("Configuring trackball interrupts");
@@ -289,8 +320,8 @@ void setup()
   #ifdef HAS_SCREEN
     //delay(2000);
 
-    // Do some stealth mode stuff
-    #ifdef HAS_BUTTONS
+    // The launcher and firmware share the T-Deck center button.
+    #if defined(HAS_BUTTONS) && !defined(T_DECK)
       if (c_btn.justPressed()) {
         display_obj.headless_mode = true;
 
@@ -314,6 +345,12 @@ void setup()
   #endif
 
   settings_obj.begin();
+
+  #ifdef T_DECK
+    const int savedBrightness = settings_obj.loadSetting<int>("Brightness");
+    if (!display_obj.headless_mode)
+      setTDeckBrightness(savedBrightness >= 20 && savedBrightness <= 100 ? savedBrightness : 100);
+  #endif
 
   #ifdef HAS_SCREEN
     display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
