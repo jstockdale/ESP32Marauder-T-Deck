@@ -137,8 +137,14 @@ class MenuFunctions
     bool touchDown = false;
     int16_t touchStartY = -1;
     uint8_t touchReleaseFrames = 0;
+    bool firstRunWizardActive = false;
+    uint8_t firstRunWizardStep = 0;
+    uint8_t firstRunWizardTool = 0;
     uint8_t visibleRows() const;
     void drawDeckMenu();
+    void drawFirstRunWizard();
+    void handleFirstRunWizard(bool pressed, int16_t x, int16_t y,
+                              bool up, bool down, bool left, bool right, bool open);
     void handleDeckMenu(bool pressed, int16_t x, int16_t y,
                         bool up, bool down, bool left, bool right, bool open);
 #endif

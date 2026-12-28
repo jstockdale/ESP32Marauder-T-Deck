@@ -252,6 +252,7 @@ void setup()
   #endif
 
   Serial.begin(115200);
+  Serial.printf("ESP reset reason: %d\n", static_cast<int>(esp_reset_reason()));
 
   Serial.println("ESP-IDF version is: " + String(esp_get_idf_version()));
 

@@ -661,7 +661,6 @@ MenuFunctions::MenuFunctions()
       const String ssid_text = lv_textarea_get_text(ta1);
       const String password_text = lv_textarea_get_text(ta2);
       if (settings_obj.saveWiFiCredentials(ssid_text, password_text)) {
-        settings_obj.saveSetting<bool>("WiFiSetupComplete", true);
         Serial.println(F("Wi-Fi credentials saved"));
       } else {
         lv_label_set_text(credentialStatus, "Could not save. Check the network name.");
@@ -811,6 +810,10 @@ void MenuFunctions::main(uint32_t currentTime)
     }
   }
 
+  if (tdeck_keyboard_back && firstRunWizardActive && current_menu == &wifiSetupMenu) {
+    handleFirstRunWizard(false, 0, 0, false, false, true, false, false);
+    return;
+  }
   if (tdeck_keyboard_back && current_menu != NULL && current_menu->parentMenu != NULL &&
       (wifi_scan_obj.currentScanMode == WIFI_SCAN_OFF ||
        wifi_scan_obj.currentScanMode == OTA_UPDATE ||
@@ -965,6 +968,12 @@ void MenuFunctions::main(uint32_t currentTime)
       if (tdeck_text_entry_active) return;
       if (mode == WIFI_SCAN_OFF || mode == OTA_UPDATE || mode == SHOW_INFO ||
           mode == ESP_UPDATE || mode == WIFI_SCAN_GPS_DATA || mode == WIFI_SCAN_GPS_NMEA) {
+        if (firstRunWizardActive && current_menu == &wifiSetupMenu) {
+          handleFirstRunWizard(pressed, t_x[0], t_y[0], tdeck_keyboard_up,
+                               tdeck_keyboard_down, tdeck_keyboard_left,
+                               tdeck_keyboard_right, c_btn_press || tdeck_keyboard_select);
+          return;
+        }
         handleDeckMenu(pressed, t_x[0], t_y[0], tdeck_keyboard_up, tdeck_keyboard_down,
                        tdeck_keyboard_left, tdeck_keyboard_right, c_btn_press || tdeck_keyboard_select);
         return;
@@ -1687,6 +1696,10 @@ void MenuFunctions::findWiFiNetworks() {
     addNodes(&networkSetupMenu, found < 0 ? "Scan failed" : "No networks found",
              TFT_LIGHTGREY, nullptr, 0, []() {});
   }
+  addNodes(&networkSetupMenu, "Enter network manually", TFT_CYAN, nullptr, JOIN_WIFI, [this]() {
+    wifi_scan_obj.currentScanMode = LV_JOIN_WIFI;
+    addWiFiCredentialsGFX();
+  });
   addNodes(&networkSetupMenu, "Scan again", TFT_CYAN, nullptr, WIFI,
            [this]() { findWiFiNetworks(); });
   changeMenu(&networkSetupMenu);
@@ -2878,8 +2891,9 @@ void MenuFunctions::RunSetup()
   // Set the current menu to the mainMenu
   this->changeMenu(&mainMenu);
 #ifdef T_DECK
-  if (settings_obj.loadSetting<String>("WiFiSSID").length() == 0 &&
-      !settings_obj.loadSetting<bool>("WiFiSetupComplete")) {
+  if (!settings_obj.loadSetting<bool>("WiFiSetupComplete")) {
+    firstRunWizardActive = true;
+    firstRunWizardStep = 0;
     this->changeMenu(&wifiSetupMenu);
   }
 #endif
@@ -3078,6 +3092,10 @@ void MenuFunctions::changeMenu(Menu * menu)
   current_menu = menu;
 
 #ifdef T_DECK
+  if (firstRunWizardActive && menu == &wifiSetupMenu) {
+    drawFirstRunWizard();
+    return;
+  }
   touchEntry = -1;
   drawDeckMenu();
 #else
