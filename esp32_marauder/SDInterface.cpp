@@ -310,7 +310,7 @@ void SDInterface::runRepoUpdate() {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
-  const char *api = "https://api.github.com/repos/jstockdale/ESP32Marauder-T-Deck/releases/latest";
+  const char *api = "https://api.github.com/repos/nschober/ESP32Marauder-T-Deck/releases/latest";
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   http.addHeader("Accept", "application/vnd.github+json");
   http.addHeader("User-Agent", "ESP32Marauder-T-Deck");
