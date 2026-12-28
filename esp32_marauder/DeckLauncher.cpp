@@ -31,6 +31,7 @@ void MenuFunctions::drawDeckMenu() {
   const int count = menu->list->size();
   const int rows = visibleRows();
   const int view = static_cast<int>(layout);
+  const bool setupWizard = menu == &wifiSetupMenu;
   menu->selected = constrain(static_cast<int>(menu->selected), 0, max(0, count - 1));
   const int selected = menu->selected;
   menu_start_index = layout == Layout::Scroll
@@ -41,18 +42,19 @@ void MenuFunctions::drawDeckMenu() {
   tft.setTextWrap(false);
   tft.setTextSize(1);
   tft.setTextDatum(TL_DATUM);
-  tft.fillRect(0, STATUS_BAR_WIDTH, 320, 240 - STATUS_BAR_WIDTH, background);
+  tft.fillRect(0, STATUS_BAR_WIDTH, 320, 240 - STATUS_BAR_WIDTH,
+               setupWizard ? 0x10A3 : background);
   drawStatusBar();
-  tft.fillRect(0, 16, 320, 27, panel);
-  tft.fillRect(0, 42, 320, 2, accent);
+  tft.fillRect(0, 16, 320, 27, setupWizard ? 0x39A7 : panel);
+  tft.fillRect(0, 42, 320, 2, setupWizard ? TFT_YELLOW : accent);
   tft.fillRoundRect(5, 20, 34, 20, 3, menu->parentMenu ? panelEdge : accent);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(menu->parentMenu ? TFT_WHITE : background,
                    menu->parentMenu ? panelEdge : accent);
   tft.drawString(menu->parentMenu ? "<" : "M", 22, 30, 2);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(TFT_WHITE, panel);
-  String title = menu == &mainMenu ? "MARAUDER" : menu->name;
+  tft.setTextColor(TFT_WHITE, setupWizard ? 0x39A7 : panel);
+  String title = setupWizard ? "FIRST RUN WIZARD" : (menu == &mainMenu ? "MARAUDER" : menu->name);
   while (title.length() && tft.textWidth(title, 2) > 202) title.remove(title.length() - 1);
   tft.drawString(title, 46, 29, 2);
   if (count) {
@@ -88,19 +90,49 @@ void MenuFunctions::drawDeckMenu() {
       tft.drawString(railLabel, 40, y + 12, 1);
     }
 
-    tft.fillRoundRect(114, 47, 199, 151, 4, panel);
-    tft.drawRoundRect(114, 47, 199, 151, 4, panelEdge);
-    tft.fillRect(115, 73, 197, 2, accent);
-    tft.setTextColor(TFT_WHITE, panel);
+    const uint16_t infoPanel = setupWizard ? 0x2124 : panel;
+    tft.fillRoundRect(114, 47, 199, 151, 4, infoPanel);
+    tft.drawRoundRect(114, 47, 199, 151, 4, setupWizard ? TFT_YELLOW : panelEdge);
+    tft.fillRect(115, 73, 197, 2, setupWizard ? TFT_YELLOW : accent);
+    tft.setTextColor(TFT_WHITE, infoPanel);
     tft.setTextDatum(ML_DATUM);
-    String panelTitle = home ? String(captions[min(selected, 5)]) : menu->name;
+    String panelTitle = setupWizard ? "SETUP GUIDE" : (home ? String(captions[min(selected, 5)]) : menu->name);
     while (panelTitle.length() && tft.textWidth(panelTitle, 2) > 156)
       panelTitle.remove(panelTitle.length() - 1);
     tft.drawString(panelTitle, 122, 60, 2);
-    tft.setTextColor(accent, panel);
-    tft.drawString("///", 284, 60, 2);
+    tft.setTextColor(setupWizard ? TFT_YELLOW : accent, infoPanel);
+    tft.drawString(setupWizard ? "STEP" : "///", 284, 60, 2);
 
-    if (home && selected < 4 && preview[selected] && preview[selected]->list) {
+    if (setupWizard) {
+      const char *const explanations[] = {
+        "Search nearby Wi-Fi networks, then choose one to save.",
+        "Enter a network name and password with the keyboard.",
+        "Open brightness, text size, layout and tool options.",
+        "Finish now. You can revisit settings from the main menu."
+      };
+      const char *const lines[][3] = {
+        {"Scan nearby networks", "Choose a network", "Save credentials"},
+        {"Enter SSID and password", "Credentials stay on device", "Press Enter to save"},
+        {"Display and menu options", "Tool behavior switches", "Change any time"},
+        {"Finish first-run setup", "Open Settings later", "No restart required"}
+      };
+      const int step = min(selected, 3);
+      tft.setTextColor(TFT_YELLOW, infoPanel);
+      tft.drawString("STEP " + String(step + 1) + " OF 4", 124, 84, 1);
+      tft.setTextColor(TFT_WHITE, infoPanel);
+      for (int line = 0; line < 3; ++line)
+        tft.drawString(lines[step][line], 124, 102 + line * 17, 1);
+      tft.setTextColor(TFT_LIGHTGREY, infoPanel);
+      String detail = explanations[step];
+      if (tft.textWidth(detail, 1) > 176) {
+        const int split = detail.indexOf(' ', detail.length() / 2);
+        String first = detail.substring(0, split);
+        tft.drawString(first, 124, 157, 1);
+        tft.drawString(detail.substring(split + 1), 124, 169, 1);
+      } else {
+        tft.drawString(detail, 124, 157, 1);
+      }
+    } else if (home && selected < 4 && preview[selected] && preview[selected]->list) {
       const int previewCount = preview[selected]->list->size();
       int shown = 0;
       for (int index = 1; index < previewCount && shown < 4; ++index) {
@@ -142,9 +174,11 @@ void MenuFunctions::drawDeckMenu() {
     tft.drawFastHLine(0, 215, 320, panelEdge);
     tft.setTextColor(menu->parentMenu ? TFT_WHITE : TFT_DARKGREY, panel);
     tft.drawString("< BACK", 8, 224, 1);
-    tft.setTextColor(TFT_WHITE, panel);
-    tft.drawString("PREV", 108, 224, 1);
-    tft.drawString("NEXT >", 264, 224, 1);
+    tft.setTextColor(menu->parentMenu ? TFT_WHITE : TFT_DARKGREY, panel);
+    if (menu->parentMenu) {
+      tft.drawString("PREV ITEM", 92, 224, 1);
+      tft.drawString("NEXT ITEM >", 242, 224, 1);
+    }
     tft.setTextColor(accent, panel);
     tft.drawString(String(menu_start_index / rows + 1) + "/" +
                    String(max(1, (count + rows - 1) / rows)), 206, 224, 1);
@@ -215,9 +249,11 @@ void MenuFunctions::drawDeckMenu() {
   tft.drawFastHLine(0, 215, 320, panelEdge);
   tft.setTextColor(menu->parentMenu ? TFT_WHITE : TFT_DARKGREY, panel);
   tft.drawString("< BACK", 8, 224, 1);
-  tft.setTextColor(TFT_WHITE, panel);
-  tft.drawString("PREV", 108, 224, 1);
-  tft.drawString("NEXT >", 264, 224, 1);
+  tft.setTextColor(menu->parentMenu ? TFT_WHITE : TFT_DARKGREY, panel);
+  if (menu->parentMenu) {
+    tft.drawString("PREV ITEM", 92, 224, 1);
+    tft.drawString("NEXT ITEM >", 242, 224, 1);
+  }
   tft.setTextColor(accent, panel);
   tft.drawString(String(menu_start_index / rows + 1) + "/" +
                  String(max(1, (count + rows - 1) / rows)), 206, 224, 1);
@@ -233,14 +269,14 @@ void MenuFunctions::handleDeckMenu(bool pressed, int16_t x, int16_t y,
     if (!touchDown) {
       touchEntry = -1;
       touchStartY = y;
-      if (layout == Layout::Icons && x >= 7 && x < 109 &&
+      if (menu == &mainMenu && layout == Layout::Icons && x >= 7 && x < 109 &&
           y >= 47 && y < 197) touchEntry = min(count - 1, menu_start_index + (y - 47) / 25);
-      else if (layout == Layout::Icons && x >= 114 &&
+      else if (menu == &mainMenu && layout == Layout::Icons && x >= 114 &&
                y >= 47 && y < 198) touchEntry = -5;
       else if (x >= 0 && x < 43 && y >= 16 && y < 44 && menu->parentMenu) touchEntry = -2;
       else if (y >= 215 && x < 88 && menu->parentMenu) touchEntry = -2;
-      else if (y >= 215 && x >= 88 && x < 176) touchEntry = -3;
-      else if (y >= 215 && x >= 242) touchEntry = -4;
+      else if (menu->parentMenu && y >= 215 && x >= 88 && x < 176) touchEntry = -3;
+      else if (menu->parentMenu && y >= 215 && x >= 242) touchEntry = -4;
       else
       for (int slot = 0; slot < visibleRows() && menu_start_index + slot < count; ++slot) {
         const auto bounds = entryBounds(static_cast<int>(layout), slot);
@@ -278,7 +314,7 @@ void MenuFunctions::handleDeckMenu(bool pressed, int16_t x, int16_t y,
     }
     if (entry == -3 || entry == -4) {
       menu->selected = constrain(static_cast<int>(menu->selected) +
-                                 (entry == -4 ? visibleRows() : -visibleRows()), 0, count - 1);
+                                 (entry == -4 ? 1 : -1), 0, count - 1);
       drawDeckMenu();
       return;
     }
@@ -294,12 +330,10 @@ void MenuFunctions::handleDeckMenu(bool pressed, int16_t x, int16_t y,
   const int step = 1;
   if (up || trackball_obj.menuPress(TRACKBALL_UP)) next = max(0, next - step);
   else if (down || trackball_obj.menuPress(TRACKBALL_DOWN)) next = min(count - 1, next + step);
-  else if (layout == Layout::Icons) {
-    if (left || trackball_obj.menuPress(TRACKBALL_LEFT)) {
-      next = max(0, next - visibleRows());
-    } else if (right || trackball_obj.menuPress(TRACKBALL_RIGHT)) {
-      next = min(count - 1, next + visibleRows());
-    }
+  else if (menu->parentMenu && (left || trackball_obj.menuPress(TRACKBALL_LEFT))) {
+    next = max(0, next - 1);
+  } else if (menu->parentMenu && (right || trackball_obj.menuPress(TRACKBALL_RIGHT))) {
+    next = min(count - 1, next + 1);
   }
   if (next != menu->selected) {
     menu->selected = next;
