@@ -137,7 +137,7 @@ void MenuFunctions::drawDeckMenu() {
     tft.drawString(home && selected == 5 ? "RESTART" : "OPEN", 254, 180, 2);
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(TFT_LIGHTGREY, background);
-    tft.drawString("Tap item or Enter to open", 9, 204, 1);
+    tft.drawString("C / TAP: OPEN", 9, 204, 1);
     tft.fillRect(0, 215, 320, 25, panel);
     tft.drawFastHLine(0, 215, 320, panelEdge);
     tft.setTextColor(menu->parentMenu ? TFT_WHITE : TFT_DARKGREY, panel);
@@ -253,10 +253,16 @@ void MenuFunctions::handleDeckMenu(bool pressed, int16_t x, int16_t y,
     } else if (touchStartY >= 0 && y >= 0 && abs(y - touchStartY) > 34) {
       touchEntry = y < touchStartY ? -4 : -3;
     }
+    touchReleaseFrames = 0;
     touchDown = true;
     return;
   }
   if (touchDown) {
+    // GT911 can briefly report no points during a held touch. Require two
+    // consecutive released samples so a one-frame dropout cannot activate
+    // the same tile twice or produce a spurious tap while dragging.
+    if (++touchReleaseFrames < 2) return;
+    touchReleaseFrames = 0;
     touchDown = false;
     touchStartY = -1;
     const int entry = touchEntry;

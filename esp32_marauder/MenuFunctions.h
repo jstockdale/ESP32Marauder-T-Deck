@@ -136,6 +136,7 @@ class MenuFunctions
     int touchEntry = -1;
     bool touchDown = false;
     int16_t touchStartY = -1;
+    uint8_t touchReleaseFrames = 0;
     uint8_t visibleRows() const;
     void drawDeckMenu();
     void handleDeckMenu(bool pressed, int16_t x, int16_t y,
@@ -156,6 +157,7 @@ class MenuFunctions
     Menu whichUpdateMenu;
     Menu failedUpdateMenu;
     Menu confirmMenu;
+    Menu headlessConfirmMenu;
     Menu updateMenu;
     Menu settingsMenu;
     Menu specSettingMenu;
@@ -174,6 +176,7 @@ class MenuFunctions
     #ifdef T_DECK
       Menu diagnosticReportMenu;
       Menu networkSetupMenu;
+      Menu wifiSetupMenu;
       void findWiFiNetworks();
       void openDiagnosticReport(const String &title, Menu *parent);
       void addDiagnosticLine(const String &label);

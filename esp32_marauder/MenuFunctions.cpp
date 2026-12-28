@@ -661,6 +661,7 @@ MenuFunctions::MenuFunctions()
       const String ssid_text = lv_textarea_get_text(ta1);
       const String password_text = lv_textarea_get_text(ta2);
       if (settings_obj.saveWiFiCredentials(ssid_text, password_text)) {
+        settings_obj.saveSetting<bool>("WiFiSetupComplete", true);
         Serial.println(F("Wi-Fi credentials saved"));
       } else {
         lv_label_set_text(credentialStatus, "Could not save. Check the network name.");
@@ -1655,7 +1656,7 @@ void MenuFunctions::findWiFiNetworks() {
   networkSetupMenu.selected = 0;
   networkSetupMenu.list->clear();
   addNodes(&networkSetupMenu, text09, TFT_LIGHTGREY, nullptr, 0,
-           [this]() { changeMenu(&settingsMenu); });
+           [this]() { changeMenu(networkSetupMenu.parentMenu ? networkSetupMenu.parentMenu : &settingsMenu); });
   display_obj.updateBanner("Scanning for Wi-Fi...");
   const wifi_mode_t previousMode = WiFi.getMode();
   const int found = WiFi.scanNetworks(false, false, true, 180);
@@ -1772,6 +1773,7 @@ void MenuFunctions::RunSetup()
   failedUpdateMenu.list = new LinkedList<MenuNode>();
   whichUpdateMenu.list = new LinkedList<MenuNode>();
   confirmMenu.list = new LinkedList<MenuNode>();
+  headlessConfirmMenu.list = new LinkedList<MenuNode>();
   updateMenu.list = new LinkedList<MenuNode>();
   settingsMenu.list = new LinkedList<MenuNode>();
   specSettingMenu.list = new LinkedList<MenuNode>();
@@ -1834,6 +1836,7 @@ void MenuFunctions::RunSetup()
   failedUpdateMenu.name = text_table1[11];
   whichUpdateMenu.name = text_table1[12];
   confirmMenu.name = text_table1[13];
+  headlessConfirmMenu.name = "Enable headless mode?";
   updateMenu.name = text_table1[15];
   languageMenu.name = text_table1[16]; 
   infoMenu.name = text_table1[17];
@@ -1887,7 +1890,14 @@ void MenuFunctions::RunSetup()
   this->addNodes(&mainMenu, "Settings", TFT_YELLOW, NULL, KEYBOARD_ICO, [this]() {
     this->changeMenu(&settingsMenu);
   });
-    this->addNodes(&mainMenu, text_table1[63], TFT_PURPLE, NULL, HEADLESS, []() {
+    this->addNodes(&mainMenu, text_table1[63], TFT_PURPLE, NULL, HEADLESS, [this]() {
+      changeMenu(&headlessConfirmMenu);
+    });
+  headlessConfirmMenu.parentMenu = &mainMenu;
+  this->addNodes(&headlessConfirmMenu, "Cancel", TFT_LIGHTGREY, NULL, 0, [this]() {
+    changeMenu(headlessConfirmMenu.parentMenu);
+  });
+  this->addNodes(&headlessConfirmMenu, "Enable headless mode", TFT_ORANGE, NULL, HEADLESS, []() {
       #ifdef HAS_SCREEN
         #ifdef MARAUDER_MINI
           digitalWrite(TFT_BL, HIGH);
@@ -2671,7 +2681,13 @@ void MenuFunctions::RunSetup()
 
   // GPS Menu
   #ifdef HAS_GPS
+    #if defined(T_DECK) && defined(LILYGO_T_DECK_PLUS)
+    // Keep GPS tools visible even when startup probing failed (for example,
+    // indoors before the receiver begins streaming NMEA).
+    {
+    #else
     if (gps_obj.getGpsModuleStatus()) {
+    #endif
       this->addNodes(&deviceMenu, "GPS Data", TFT_RED, NULL, GPS_MENU, [this]() {
         wifi_scan_obj.currentScanMode = WIFI_SCAN_GPS_DATA;
         this->changeMenu(&gpsInfoMenu);
@@ -2691,6 +2707,13 @@ void MenuFunctions::RunSetup()
         wifi_scan_obj.StartScan(WIFI_SCAN_OFF);
         this->changeMenu(gpsInfoMenu.parentMenu);
       }); 
+      this->addNodes(&gpsInfoMenu, "GPS receiver status", TFT_CYAN, NULL, GPS_MENU, [this]() {
+        openDiagnosticReport("GPS receiver status", &gpsInfoMenu);
+        addDiagnosticLine(gps_obj.getGpsModuleStatus() ? "UART data detected" : "No NMEA data detected");
+        addDiagnosticLine(gps_obj.getFixStatus() ? "Position fix available" : "Waiting for position fix");
+        addDiagnosticLine("UART1 RX 44  TX 43");
+        changeMenu(&diagnosticReportMenu);
+      });
     }
   #endif
 
@@ -2761,6 +2784,24 @@ void MenuFunctions::RunSetup()
   networkSetupMenu.name = "Wi-Fi networks";
   networkSetupMenu.parentMenu = &settingsMenu;
   networkSetupMenu.list = new LinkedList<MenuNode>();
+  wifiSetupMenu.name = "Wi-Fi setup";
+  wifiSetupMenu.parentMenu = &mainMenu;
+  wifiSetupMenu.list = new LinkedList<MenuNode>();
+  addNodes(&wifiSetupMenu, "Scan for Wi-Fi networks", TFT_CYAN, nullptr, WIFI, [this]() {
+    networkSetupMenu.parentMenu = &wifiSetupMenu;
+    findWiFiNetworks();
+  });
+  addNodes(&wifiSetupMenu, "Enter network manually", TFT_CYAN, nullptr, JOIN_WIFI, [this]() {
+    changeMenu(&settingsMenu);
+    addWiFiCredentialsGFX();
+  });
+  addNodes(&wifiSetupMenu, "More settings", TFT_YELLOW, nullptr, 0, [this]() {
+    changeMenu(&settingsMenu);
+  });
+  addNodes(&wifiSetupMenu, "Skip Wi-Fi setup", TFT_LIGHTGREY, nullptr, 0, [this]() {
+    settings_obj.saveSetting<bool>("WiFiSetupComplete", true);
+    changeMenu(&mainMenu);
+  });
   addNodes(&settingsMenu, "Find Wi-Fi networks", TFT_CYAN, nullptr, WIFI,
            [this]() { findWiFiNetworks(); });
 #endif
@@ -2836,6 +2877,12 @@ void MenuFunctions::RunSetup()
     });
   // Set the current menu to the mainMenu
   this->changeMenu(&mainMenu);
+#ifdef T_DECK
+  if (settings_obj.loadSetting<String>("WiFiSSID").length() == 0 &&
+      !settings_obj.loadSetting<bool>("WiFiSetupComplete")) {
+    this->changeMenu(&wifiSetupMenu);
+  }
+#endif
 
   this->initTime = millis();
 }
@@ -3024,8 +3071,10 @@ void MenuFunctions::RunSetup()
 // Function to change menu
 void MenuFunctions::changeMenu(Menu * menu)
 {
+#ifndef T_DECK
   display_obj.initScrollValues();
   display_obj.setupScrollArea(TOP_FIXED_AREA, button_FIXED_AREA);
+#endif
   current_menu = menu;
 
 #ifdef T_DECK

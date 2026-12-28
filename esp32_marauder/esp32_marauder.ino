@@ -152,6 +152,18 @@ CommandLine cli_obj;
 #ifdef HAS_SCREEN
   Display display_obj;
   MenuFunctions menu_function_obj;
+  #ifdef T_DECK
+  static void showTDeckBootStatus(const String &message) {
+    display_obj.tft.fillRect(8, 42, 304, 132, TFT_BLACK);
+    display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
+    display_obj.tft.drawCentreString("MARAUDER  /  STARTUP", 160, 48, 2);
+    display_obj.tft.drawCentreString(message, 160, 91, 2);
+    display_obj.tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  }
+  #define BOOT_STATUS(message) showTDeckBootStatus(message)
+  #else
+  #define BOOT_STATUS(message) display_obj.tft.println(message)
+  #endif
 #endif
 
 #ifdef HAS_SD
@@ -259,7 +271,7 @@ void setup()
 
   #ifdef T_DECK
     display_obj.tft.fillScreen(TFT_BLACK);
-    display_obj.tft.drawCentreString("Starting T-Deck Plus...", 160, 110, 2);
+    showTDeckBootStatus("Starting T-Deck Plus...");
     backlightOn();
     Serial.println(F("T-Deck LCD initialized"));
   #else
@@ -339,9 +351,9 @@ void setup()
   
     //delay(2000);
   
-    display_obj.tft.println("Marauder " + display_obj.version_number + "\n");
+    BOOT_STATUS("Marauder " + display_obj.version_number);
   
-    display_obj.tft.println(text_table0[1]);
+    BOOT_STATUS(text_table0[1]);
   #endif
 
   settings_obj.begin();
@@ -360,7 +372,7 @@ void setup()
 
   wifi_scan_obj.RunSetup();
   #ifdef HAS_SCREEN
-    display_obj.tft.println(F(text_table0[2]));
+    BOOT_STATUS(F(text_table0[2]));
   #endif
 
   buffer_obj = Buffer();
@@ -369,7 +381,7 @@ void setup()
     if(sd_obj.initSD()) {
       #ifdef HAS_SCREEN
         display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
-        display_obj.tft.println(F(text_table0[3]));
+        BOOT_STATUS(F(text_table0[3]));
         display_obj.tft.drawXBitmap(320/2 - 36,
                       240*.85,
                       menu_icons[STATUS_SD],
@@ -385,7 +397,7 @@ void setup()
       Serial.println(F("SD Card NOT Supported"));
       #ifdef HAS_SCREEN
         display_obj.tft.setTextColor(TFT_RED, TFT_BLACK);
-        display_obj.tft.println(F(text_table0[4]));
+        BOOT_STATUS(F(text_table0[4]));
         display_obj.tft.drawXBitmap(320/2 - 36,
                       240*.85,
                       menu_icons[STATUS_SD],
@@ -409,7 +421,7 @@ void setup()
   #endif
   
   #ifdef HAS_SCREEN
-    display_obj.tft.println(F(text_table0[5]));
+    BOOT_STATUS(F(text_table0[5]));
   #endif
 
 //  #ifdef HAS_SCREEN
@@ -419,7 +431,7 @@ void setup()
   #ifdef HAS_BATTERY
     battery_obj.battery_level = battery_obj.getBatteryLevel();
     display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
-    display_obj.tft.println("Battery level: " + String(battery_obj.battery_level));
+    BOOT_STATUS("Battery level: " + String(battery_obj.battery_level));
     display_obj.tft.setTextColor(TFT_CYAN, TFT_BLACK);
   #endif
 
@@ -457,7 +469,7 @@ void setup()
 
   #ifdef HAS_GPS
     Serial.println(F("Initializing GPS"));
-    display_obj.tft.println("Initializing GPS");
+    BOOT_STATUS("Initializing GPS");
     gps_obj.begin();
     
     #ifdef HAS_SCREEN
@@ -472,7 +484,7 @@ void setup()
                     TFT_GREEN);
         //display_obj.tft.drawString("GPS", 0, 0, 1);
         display_obj.tft.drawCentreString("GPS", 320/2 + 28, 240 * 0.90, 1);
-        display_obj.tft.println("GPS Module connected");
+        BOOT_STATUS("GPS Module connected");
         display_obj.tft.setTextColor(TFT_CYAN, TFT_BLACK);
       }
       else {
@@ -486,14 +498,14 @@ void setup()
                     TFT_RED);
         //display_obj.tft.drawString("GPS", 0, 0, 1);
         display_obj.tft.drawCentreString("GPS", 320/2 + 28, 240 * 0.90, 1);
-        display_obj.tft.println("GPS Module failed to connect");
+        BOOT_STATUS("GPS Module failed to connect");
         display_obj.tft.setTextColor(TFT_CYAN, TFT_BLACK);
       }
     #endif
   #endif
 
   #ifdef HAS_SCREEN
-    display_obj.tft.println(F(text_table0[8]));
+    BOOT_STATUS(F(text_table0[8]));
   
     display_obj.tft.setTextColor(TFT_WHITE, TFT_BLACK);
   

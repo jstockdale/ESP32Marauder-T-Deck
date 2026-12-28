@@ -40,7 +40,14 @@ bool SDInterface::initSD() {
       this->spiExt->begin(SPI_SCK, SPI_MISO, SPI_MOSI, SD_CS);
       if (!SD.begin(SD_CS, *(this->spiExt))) {
     #else
-      if (!SD.begin(SD_CS)) {
+      #if defined(T_DECK)
+        // T-Deck shares this SPI bus with the display: SCK=40, MISO=38,
+        // MOSI=41, SD CS=39. Initialize it explicitly before mounting.
+        SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, SD_CS);
+        if (!SD.begin(SD_CS, SPI, 20000000)) {
+      #else
+        if (!SD.begin(SD_CS)) {
+      #endif
     #endif
       Serial.println(F("Failed to mount SD Card"));
       this->supported = false;
