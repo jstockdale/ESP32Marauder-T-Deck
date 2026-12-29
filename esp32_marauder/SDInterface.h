@@ -30,6 +30,7 @@ class SDInterface {
   SPIClass *spiExt;
 #endif
     bool checkDetectPin();
+    bool performUpdate(File &updateSource, size_t updateSize);
 
   public:
     uint8_t cardType;
@@ -49,7 +50,7 @@ class SDInterface {
     void listDirToLinkedList(LinkedList<String>* file_names, String str_dir = "/", String ext = "");
     File getFile(String path);
     void runUpdate();
-    void performUpdate(Stream &updateSource, size_t updateSize);
+    void runRepoUpdate();
     void main();
     bool removeFile(String file_path);
 };

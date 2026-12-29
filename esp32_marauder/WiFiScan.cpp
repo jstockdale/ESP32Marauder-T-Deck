@@ -1,8 +1,15 @@
 #include "WiFiScan.h"
+#include "TouchDrvGT911.hpp"
+#ifdef T_DECK
+extern TouchDrvGT911 touch;
+#endif
+#ifdef T_DECK
+#include "MenuFunctions.h"
+extern MenuFunctions menu_function_obj;
+#endif
 #include "lang_var.h"
 #include "TouchDrvGT911.hpp"
 
-TouchDrvGT911 touch;
 
 int num_beacon = 0;
 int num_deauth = 0;
@@ -14,13 +21,6 @@ LinkedList<AccessPoint>* access_points;
 LinkedList<Station>* stations;
 LinkedList<AirTag>* airtags;
 LinkedList<Flipper>* flippers;
-
-extern "C" int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3) {
-  if (arg == 31337)
-    return 1;
-  else
-    return 0;
-}
 
 extern "C" {
   uint8_t esp_base_mac_addr[6];
@@ -502,10 +502,8 @@ WiFiScan::WiFiScan()
 }
 
 void WiFiScan::RunSetup() {
-  if (ieee80211_raw_frame_sanity_check(31337, 0, 0) == 1)
-    this->wsl_bypass_enabled = true;
-  else
-    this->wsl_bypass_enabled = false;
+  // Do not replace the ESP-IDF net80211 symbol: the SDK already defines it.
+  this->wsl_bypass_enabled = false;
 
   ssids = new LinkedList<ssid>();
   access_points = new LinkedList<AccessPoint>();
@@ -816,6 +814,10 @@ void WiFiScan::StartScan(uint8_t scan_mode, uint16_t color)
   }
 
   WiFiScan::currentScanMode = scan_mode;
+#if defined(T_DECK) && defined(HAS_GPS)
+  if (scan_mode == WIFI_SCAN_GPS_DATA) RunGPSInfo();
+  else if (scan_mode == WIFI_SCAN_GPS_NMEA) RunGPSNmea();
+#endif
 }
 
 void WiFiScan::startWiFiAttacks(uint8_t scan_mode, uint16_t color, String title_string) {
@@ -829,8 +831,12 @@ void WiFiScan::startWiFiAttacks(uint8_t scan_mode, uint16_t color, String title_
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_BLACK, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner((String)title_string, 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
-  display_obj.tft.drawCentreString((String)title_string, 320 / 2, 16, 2);
+  display_obj.tft.drawCentreString((String)title_string, 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -1380,8 +1386,12 @@ void WiFiScan::RunEvilPortal(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_WHITE, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(" Evil Portal ", 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(" Evil Portal ", 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_MAGENTA, TFT_BLACK);
@@ -1424,8 +1434,12 @@ void WiFiScan::RunAPScan(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_WHITE, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(text_table4[44], 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(text_table4[44], 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -1573,6 +1587,27 @@ void WiFiScan::RunGPSInfo() {
   Serial.println("Refreshing GPS Data on screen...");
 #ifdef HAS_SCREEN
 
+#ifdef T_DECK
+  display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, 320, 224, 0x0862);
+  display_obj.buildBanner("GPS DATA", 0);
+  display_obj.touchToExit();
+  display_obj.tft.setTextColor(gps_obj.hasRecentNmeaData() ? TFT_GREEN : TFT_RED, 0x0862);
+  display_obj.tft.setCursor(8, 42);
+  if (gps_obj.hasRecentNmeaData())
+    display_obj.tft.println("RECEIVER: DATA @ " + String(gps_obj.getGpsBaud()));
+  else
+    display_obj.tft.println("RECEIVER: NO NMEA DATA");
+  display_obj.tft.setTextColor(gps_obj.getFixStatus() ? TFT_GREEN : TFT_YELLOW, 0x0862);
+  display_obj.tft.println(gps_obj.getFixStatus() ? "FIX: YES" : "FIX: WAITING FOR SATELLITES");
+  display_obj.tft.setTextColor(TFT_WHITE, 0x0862);
+  display_obj.tft.println("SAT: " + gps_obj.getNumSatsString());
+  display_obj.tft.println("ACC: " + String(gps_obj.getAccuracy()));
+  display_obj.tft.println("LAT: " + gps_obj.getLat());
+  display_obj.tft.println("LON: " + gps_obj.getLon());
+  display_obj.tft.println("ALT: " + String(gps_obj.getAlt()));
+  display_obj.tft.println("TIME: " + gps_obj.getDatetime());
+#else
+
   // Get screen position ready
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setFreeFont(NULL);
@@ -1600,6 +1635,7 @@ void WiFiScan::RunGPSInfo() {
   display_obj.tft.println("  Altitude: " + (String)gps_obj.getAlt());
   display_obj.tft.println("  Datetime: " + gps_obj.getDatetime());
 #endif
+#endif
 
   // Display to serial
   Serial.println("==== GPS Data ====");
@@ -1621,6 +1657,11 @@ void WiFiScan::RunGPSInfo() {
 
 void WiFiScan::RunGPSNmea() {
 #ifdef HAS_GPS
+#ifdef T_DECK
+  display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, 320, 224, 0x0862);
+  display_obj.buildBanner("NMEA STREAM", 0);
+  display_obj.touchToExit();
+#endif
   LinkedList<nmea_sentence_t> *buffer = gps_obj.get_queue();
   bool queue_enabled = gps_obj.queue_enabled();
 
@@ -1761,6 +1802,22 @@ void WiFiScan::RunInfo()
   Serial.println(free_ram);
 
 #ifdef HAS_SCREEN
+#ifdef T_DECK
+  display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, 320, 224, 0x0862);
+  display_obj.buildBanner("DEVICE STATUS", 0);
+  display_obj.tft.setTextWrap(false);
+  display_obj.tft.setFreeFont(NULL);
+  display_obj.tft.setTextSize(1);
+  display_obj.tft.setTextColor(TFT_WHITE, 0x0862);
+  display_obj.tft.setCursor(8, 42);
+  display_obj.tft.println("FW: " + display_obj.version_number);
+  display_obj.tft.println("BOARD: " + String(HARDWARE_NAME));
+  display_obj.tft.println("IDF: " + String(esp_get_idf_version()));
+  display_obj.tft.println("STA: " + sta_mac);
+  display_obj.tft.println("AP : " + ap_mac);
+  display_obj.tft.println("RAM: " + free_ram);
+  display_obj.tft.println(sd_obj.supported ? "SD: READY " + sd_obj.card_sz + "MB" : "SD: NOT FOUND");
+#else
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setFreeFont(NULL);
   display_obj.tft.setCursor(0, SCREEN_HEIGHT / 3);
@@ -1770,6 +1827,7 @@ void WiFiScan::RunInfo()
   display_obj.tft.println(text_table4[21] + display_obj.version_number);
   display_obj.tft.println("Hardware: " + (String)HARDWARE_NAME);
   display_obj.tft.println(text_table4[22] + (String)esp_get_idf_version());
+#endif
 #endif
 
   if (this->wsl_bypass_enabled) {
@@ -1844,7 +1902,11 @@ void WiFiScan::RunPacketMonitor(uint8_t scan_mode, uint16_t color)
 #ifdef HAS_SCREEN
   display_obj.tft.init();
   display_obj.tft.setRotation(1);
+  #ifdef T_DECK
+  display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, SCREEN_WIDTH, SCREEN_HEIGHT - STATUS_BAR_WIDTH, 0x0862);
+#else
   display_obj.tft.fillScreen(TFT_BLACK);
+#endif
 #endif
 
 #ifdef HAS_SCREEN
@@ -1860,8 +1922,16 @@ void WiFiScan::RunPacketMonitor(uint8_t scan_mode, uint16_t color)
   //display_obj.tft.setFreeFont(1);
   display_obj.tft.setFreeFont(NULL);
   display_obj.tft.setTextSize(1);
-  display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK); // Buttons
-  display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK); // color key
+  #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif // Buttons
+  #ifdef T_DECK
+            display_obj.tft.fillRect(12, STATUS_BAR_WIDTH, 90, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK);
+#endif // color key
 
   delay(10);
 
@@ -1882,8 +1952,12 @@ void WiFiScan::RunPacketMonitor(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_WHITE, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(text_table4[38], 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(text_table4[38], 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -1922,7 +1996,11 @@ void WiFiScan::RunEapolScan(uint8_t scan_mode, uint16_t color)
 #ifdef HAS_SCREEN
   display_obj.tft.init();
   display_obj.tft.setRotation(1);
+  #ifdef T_DECK
+  display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, SCREEN_WIDTH, SCREEN_HEIGHT - STATUS_BAR_WIDTH, 0x0862);
+#else
   display_obj.tft.fillScreen(TFT_BLACK);
+#endif
 #endif
 
   startPcap("eapol");
@@ -1939,8 +2017,16 @@ void WiFiScan::RunEapolScan(uint8_t scan_mode, uint16_t color)
 
   display_obj.tft.setFreeFont(NULL);
   display_obj.tft.setTextSize(1);
-  display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK); // Buttons
-  display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK); // color key
+  #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif // Buttons
+  #ifdef T_DECK
+            display_obj.tft.fillRect(12, STATUS_BAR_WIDTH, 90, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK);
+#endif // color key
 
   delay(10);
 
@@ -1961,8 +2047,12 @@ void WiFiScan::RunEapolScan(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_WHITE, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(text_table4[38], 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(text_table4[38], 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -2024,8 +2114,12 @@ void WiFiScan::RunMimicFlood(uint8_t scan_mode, uint16_t color) {
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_BLACK, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(" Mimic Flood ", 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(" Mimic Flood ", 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -2066,8 +2160,12 @@ void WiFiScan::RunPwnScan(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_WHITE, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(text_table4[37], 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(text_table4[37], 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -2351,8 +2449,12 @@ void WiFiScan::RunStationScan(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_WHITE, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(text_table1[59], 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(text_table1[59], 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -2441,8 +2543,12 @@ void WiFiScan::RunDeauthScan(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_BLACK, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(text_table4[39], 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(text_table4[39], 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_RED, TFT_BLACK);
@@ -2500,8 +2606,12 @@ void WiFiScan::RunProbeScan(uint8_t scan_mode, uint16_t color)
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_BLACK, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner(text_table4[40], 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString(text_table4[40], 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -2536,8 +2646,12 @@ void WiFiScan::RunSourApple(uint8_t scan_mode, uint16_t color) {
   display_obj.tft.setTextWrap(false);
   display_obj.tft.setTextColor(TFT_BLACK, color);
 #ifdef HAS_ST7789
+  #ifdef T_DECK
+  display_obj.buildBanner("Sour Apple", 0);
+#else
   display_obj.tft.fillRect(0, 16, 320, 16, color);
   display_obj.tft.drawCentreString("Sour Apple", 160, 16, 2);
+#endif
   display_obj.touchToExit();
 #endif
   display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -2671,12 +2785,20 @@ void WiFiScan::RunBluetoothScan(uint8_t scan_mode, uint16_t color)
 #ifdef HAS_SCREEN
     display_obj.TOP_FIXED_AREA_2 = 160;
     display_obj.tteBar = true;
+    #ifdef T_DECK
+    display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, SCREEN_WIDTH, SCREEN_HEIGHT - STATUS_BAR_WIDTH, 0x0862);
+#else
     display_obj.tft.fillScreen(TFT_DARKGREY);
+#endif
     display_obj.initScrollValues(true);
     display_obj.tft.setTextWrap(false);
     display_obj.tft.setTextColor(TFT_BLACK, color);
-    display_obj.tft.fillRect(0, 16, 320, 16, color);
-    display_obj.tft.drawCentreString(text_table4[42], 160, 16, 2);
+    #ifdef T_DECK
+  display_obj.buildBanner(text_table4[42], 0);
+#else
+  display_obj.tft.fillRect(0, 16, 320, 16, color);
+  display_obj.tft.drawCentreString(text_table4[42], 160, 16, 2);
+#endif
     display_obj.twoPartDisplay(text_table4[43]);
     display_obj.tft.setTextColor(TFT_BLACK, TFT_DARKGREY);
     display_obj.setupScrollArea(display_obj.TOP_FIXED_AREA_2, button_FIXED_AREA);
@@ -4663,7 +4785,11 @@ void WiFiScan::eapolMonitorMain(uint32_t currentTime)
             Serial.println("Shift channel down");
             set_channel--;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawChannelScaleButtons(set_channel);
             display_obj.tftDrawExitScaleButtons();
             changeChannel();
@@ -4677,7 +4803,11 @@ void WiFiScan::eapolMonitorMain(uint32_t currentTime)
             Serial.println("Shift channel up");
             set_channel++;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawChannelScaleButtons(set_channel);
             display_obj.tftDrawExitScaleButtons();
             changeChannel();
@@ -4747,8 +4877,16 @@ void WiFiScan::eapolMonitorMain(uint32_t currentTime)
 
   }
 
-  display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK); //erase XY buttons and any lines behind them
-  display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK); // key
+  #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif //erase XY buttons and any lines behind them
+  #ifdef T_DECK
+            display_obj.tft.fillRect(12, STATUS_BAR_WIDTH, 90, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK);
+#endif // key
   display_obj.tftDrawChannelScaleButtons(set_channel);
   display_obj.tftDrawExitScaleButtons();
   display_obj.tftDrawEapolColorKey();
@@ -4826,7 +4964,11 @@ void WiFiScan::packetMonitorMain(uint32_t currentTime)
           if (x_scale > 1) {
             x_scale--;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawXScaleButtons(x_scale);
             display_obj.tftDrawYScaleButtons(y_scale);
             display_obj.tftDrawChannelScaleButtons(set_channel);
@@ -4839,7 +4981,11 @@ void WiFiScan::packetMonitorMain(uint32_t currentTime)
           if (x_scale < 6) {
             x_scale++;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawXScaleButtons(x_scale);
             display_obj.tftDrawYScaleButtons(y_scale);
             display_obj.tftDrawChannelScaleButtons(set_channel);
@@ -4853,7 +4999,11 @@ void WiFiScan::packetMonitorMain(uint32_t currentTime)
           if (y_scale > 1) {
             y_scale--;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawXScaleButtons(x_scale);
             display_obj.tftDrawYScaleButtons(y_scale);
             display_obj.tftDrawChannelScaleButtons(set_channel);
@@ -4868,7 +5018,11 @@ void WiFiScan::packetMonitorMain(uint32_t currentTime)
           if (y_scale < 9) {
             y_scale++;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawXScaleButtons(x_scale);
             display_obj.tftDrawYScaleButtons(y_scale);
             display_obj.tftDrawChannelScaleButtons(set_channel);
@@ -4884,7 +5038,11 @@ void WiFiScan::packetMonitorMain(uint32_t currentTime)
             Serial.println("Shift channel down");
             set_channel--;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawXScaleButtons(x_scale);
             display_obj.tftDrawYScaleButtons(y_scale);
             display_obj.tftDrawChannelScaleButtons(set_channel);
@@ -4900,7 +5058,11 @@ void WiFiScan::packetMonitorMain(uint32_t currentTime)
             Serial.println("Shift channel up");
             set_channel++;
             delay(70);
+            #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
             display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif
             display_obj.tftDrawXScaleButtons(x_scale);
             display_obj.tftDrawYScaleButtons(y_scale);
             display_obj.tftDrawChannelScaleButtons(set_channel);
@@ -4987,9 +5149,17 @@ void WiFiScan::packetMonitorMain(uint32_t currentTime)
 
   }
 
-  display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK); //erase XY buttons and any lines behind them
+  #ifdef T_DECK
+            display_obj.tft.fillRect(127, STATUS_BAR_WIDTH, 193, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(127, 0, 193, 28, TFT_BLACK);
+#endif //erase XY buttons and any lines behind them
   //tft.fillRect(56, 0, 66, 32, TFT_ORANGE); //erase time and color key and any stray lines behind them
-  display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK); // key
+  #ifdef T_DECK
+            display_obj.tft.fillRect(12, STATUS_BAR_WIDTH, 90, 40, 0x0862);
+#else
+            display_obj.tft.fillRect(12, 0, 90, 32, TFT_BLACK);
+#endif // key
 
   display_obj.tftDrawXScaleButtons(x_scale); //redraw stuff
   display_obj.tftDrawYScaleButtons(y_scale);

@@ -1,53 +1,39 @@
-<!---[![License: MIT](https://img.shields.io/github/license/mashape/apistatus.svg)](https://github.com/justcallmekoko/ESP32Marauder/blob/master/LICENSE)--->
-<!---[![Gitter](https://badges.gitter.im/justcallmekoko/ESP32Marauder.png)](https://gitter.im/justcallmekoko/ESP32Marauder)--->
-<!---[![Build Status](https://travis-ci.com/justcallmekoko/ESP32Marauder.svg?branch=master)](https://travis-ci.com/justcallmekoko/ESP32Marauder)--->
-<!---Shields/Badges https://shields.io/--->
+# Marauder for LilyGO T-Deck Plus
 
-# ESP32 Marauder
-<p align="center"><img alt="Marauder logo" src="https://github.com/justcallmekoko/ESP32Marauder/blob/master/pictures/marauder3L.jpg?raw=true" width="300"></p>
-<p align="center">
-  <b>A suite of WiFi/Bluetooth offensive and defensive tools for the ESP32</b>
-  <br><br>
-  <b>ESP32Marauder by @justcallmekoko</b>
-  <br>
-  <b>T-Deck port by @jstockdale</b>
-  <br><br>
-  <a href="https://github.com/jstockdale/ESP32Marauder/blob/master/LICENSE"><img alt="License" src="https://img.shields.io/github/license/mashape/apistatus.svg"></a>
-  <br>
-  <a href="https://twitter.com/intent/follow?screen_name=stockdiesel"><img src="https://img.shields.io/twitter/follow/stockdiesel?style=social&logo=twitter" alt="Twitter"></a>
-  <a href="https://www.instagram.com/jstockdale"><img src="https://img.shields.io/badge/Follow%20Me-Instagram-orange" alt="Instagram"/></a>
-  <br>
-</p>
+T-Deck Plus build of ESP32 Marauder. Current release: **v1.2.5**.
 
-## Getting Started
-This is a fork of JustCallMeKoko's ESP32Marauder, ported to the LilyGo T-Deck (Plus).
+## Download and install
 
-Check out the project [wiki](https://github.com/justcallmekoko/ESP32Marauder/wiki) for a full overview of the ESP32 Marauder
+Download [Marauder T-Deck Plus v1.2.5](https://github.com/nschober/ESP32Marauder-T-Deck/releases/download/v1.2.5/Marauder-T-Deck-Plus-v1.2.5.bin). Copy the `.bin` file to the SD card’s `downloads` folder and install it with the launcher.
 
-# T-Deck Edition
-This is an early work in progress. It's mostly stable. Some features aren't fully working. A quick summary of the current progress is below.
+## Controls
+
+- Trackball: move through menu items; press to open the selected item.
+- Touch: tap a menu row to open it; swipe up or down to move selection.
+- Keyboard: W/S move, D/Enter opens, and A/Backspace returns.
+- The `SAT` badge at the upper left opens GPS status and GPS tools. GPS data and NMEA screens have a Back button at the upper right.
+
+The main menu groups tools under Wi-Fi, Bluetooth, Files, GPS, Device, and Settings. Its icon tiles show the number of items in each category. Settings opens explicit choices for brightness (20–100%), text size, tooltips, and other on/off options. Restart and headless mode ask for confirmation. Files includes SD browsing and capture save/load actions.
+
+The first-run wizard has separate Wi-Fi scan and manual entry actions. Tap Change or press the trackball to edit a setting; use Next or trackball right to advance. Finish completes setup.
+
+## Hardware and build
+
+The firmware targets the ESP32-S3 T-Deck Plus with its ST7789 display, GT911 touch controller, keyboard, trackball, SD slot, and MIA-M10Q GNSS receiver. The Marauder logo is embedded in the startup splash and does not depend on SD or SPIFFS.
+
+Build with Arduino CLI and Espressif ESP32 core 2.0.14:
+
+```sh
+arduino-cli compile \
+  --fqbn esp32:esp32:esp32s3:PartitionScheme=huge_app,FlashSize=16M \
+  --libraries libraries \
+  --build-property compiler.cpp.extra_flags='-DT_DECK -DLILYGO_T_DECK -DCORE_DEBUG_LEVEL=3' \
+  esp32_marauder
 ```
-[X] Boots
-[X] Serial and CLI both work
-[X] ST7789 Screen works
-[X] GT911 Touch library
-[X] L76K GPS works
-   If it stops working / hangs during initialization, reset your device.
-[X] Battery level works
-[X] SD Card works
-[X] Trackball works
-[X] Headless menu option turns off screen (long press trackball/center button to resume)
-[X] Improved serial console (non-blocking! don't user arrow keys for now lol)
-[X] Moved Evil Portal files to /portals directory on SD card
-[X] Added ChannelHop Setting so you can enable or disable channel hopping
---
-[ ] Keyboard - TODO(jstockdale): Add keyboard support
-[ ] Serial Console - TODO(jstockdale): Handle arrow keys
-```
-I recommend using the excellent [M5Launcher](https://github.com/bmorcelli/M5Stick-Launcher) from @bmorcelli to load this and other firmware from the sd card. This makes development easier and also allows you to quick switch between different useful firmwares (eg. Meshtastic, Marauder, and more!)
 
-Please direct any feedback to the Issues page. This is alpha, pre-release software. And comes with no warranty of fitness or guarantees of any time. Use at your own risk. Thanks! :-)
+The v1.2.5 T-Deck Plus target compiles successfully. Test hardware-dependent functions on the target device after installation.
 
-Latest pre-release development build: [pre_alpha_aq12](https://github.com/jstockdale/ESP32Marauder-T-Deck/blob/t-deck/Release%20Bins/esp32_marauder_v1_0_0_20250103_tdeck_pre_alpha_aq12.bin)
+## Guides
 
-Note on SD Cards: Lots of SD cards that support SPI should work. But many seem to have issues. I have personally had good luck with 32GB SanDisk Ultra Max Endurance and others have reported success with 32GB SanDisk Ultra units as well. Special thanks to GreyFox for helping figure this out!
+- [Using Marauder on T-Deck Plus](docs/TEACHING_GUIDE.md)
+- [Installing and updating firmware](docs/INSTALL_GUIDE.md)

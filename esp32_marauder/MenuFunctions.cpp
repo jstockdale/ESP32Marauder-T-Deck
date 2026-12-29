@@ -1,10 +1,19 @@
 #include "MenuFunctions.h"
+#include "TouchDrvGT911.hpp"
+#ifdef T_DECK
+extern TouchDrvGT911 touch;
+#endif
 #include "lang_var.h"
 //#include "icons.h"
 #include "configs.h"
 #include "TouchDrvGT911.hpp"
+#include <WiFi.h>
+#ifdef T_DECK
+#include <Wire.h>
+extern bool tdeck_touch_available;
+void setTDeckBrightness(int percent);
+#endif
 
-TouchDrvGT911 touch;
 
 #ifdef HAS_SCREEN
 
@@ -13,6 +22,33 @@ PROGMEM lv_obj_t * slider_label;
 PROGMEM lv_obj_t * ta1;
 PROGMEM lv_obj_t * ta2;
 PROGMEM lv_obj_t * save_name;
+#ifdef T_DECK
+// Keep physical T-Deck keyboard input aligned with LVGL text-field focus.
+static lv_obj_t * tdeck_focused_textarea = NULL;
+static uint32_t tdeck_last_keyboard_poll = 0;
+static bool tdeck_text_entry_active = false;
+static uint8_t tdeck_last_navigation_key = 0;
+static uint8_t tdeck_keyboard_release_samples = 0;
+static lv_obj_t *credentialStatus = nullptr;
+static const uint8_t TDECK_KEYBOARD_I2C_ADDRESS = 0x55;
+
+static void deckLVStatusBar() {
+  lv_obj_t *bar = lv_obj_create(lv_scr_act(), nullptr);
+  lv_obj_set_size(bar, 320, 16);
+  lv_obj_set_pos(bar, 0, 0);
+  lv_obj_set_style_local_bg_color(bar, LV_OBJ_PART_MAIN, LV_STATE_DEFAULT,
+                                  LV_COLOR_MAKE(8, 14, 9));
+  lv_obj_set_style_local_border_width(bar, LV_OBJ_PART_MAIN, LV_STATE_DEFAULT, 0);
+  lv_obj_t *label = lv_label_create(bar, nullptr);
+  const String status = String("MARAUDER  CH:") + String(wifi_scan_obj.set_channel) +
+                        (WiFi.status() == WL_CONNECTED ? "  WIFI:ON" : "  WIFI:OFF") +
+                        (sd_obj.supported ? "  SD:ON" : "  SD:OFF");
+  lv_label_set_text(label, status.c_str());
+  lv_obj_set_style_local_text_color(label, LV_LABEL_PART_MAIN, LV_STATE_DEFAULT,
+                                    LV_COLOR_MAKE(199, 220, 143));
+  lv_obj_set_pos(label, 5, 1);
+}
+#endif
 
 MenuFunctions::MenuFunctions()
 {
@@ -23,22 +59,18 @@ MenuFunctions::MenuFunctions()
 
 #ifdef HAS_ST7789
   uint8_t MenuFunctions::updateTouch(int16_t *x, int16_t *y, uint16_t threshold) {
+    #ifdef T_DECK
+      if (!tdeck_touch_available) return 0;
+    #endif
     if (!display_obj.headless_mode) {
       int16_t t_x[5] = {0,0,0,0,0}, t_y[5] = {0,0,0,0,0};
-      uint8_t result = touch.isPressed() && touch.getPoint(t_x, t_y, touch.getSupportTouchPoint());
+      uint8_t result = touch.isPressed() ? touch.getPoint(t_x, t_y, 5) : 0;
       if(result > 0) {
         for(int i = 0; i < result; i++) {
           x[i] = t_x[i];
           y[i] = t_y[i];
         }
-        #ifdef T_DECK
-        int16_t tmp_x[5] = {0,0,0,0,0}, tmp_y[5] = {0,0,0,0,0}; // To throw away touch coordinates
-        int16_t points = 0;
-        // throw away touches
-        for (int i = 0; i < THROW_AWAY_TOUCH_COUNT; i++) {
-          points = touch.getPoint(tmp_x, tmp_y, touch.getSupportTouchPoint());
-        }
-        #endif
+
       }
       return result;
     } else {
@@ -78,6 +110,12 @@ MenuFunctions::MenuFunctions()
     int16_t touchX[5] = {0,0,0,0,0}, touchY[5] = {0,0,0,0,0};
     int16_t tmpX[5] = {0,0,0,0,0}, tmpY[5] = {0,0,0,0,0};
   
+    #ifdef T_DECK
+      if (!tdeck_touch_available) {
+        data->state = LV_INDEV_STATE_REL;
+        return false;
+      }
+    #endif
     bool touched = touch.isPressed();
     int16_t points = touch.getPoint(touchX, touchY, touch.getSupportTouchPoint());
 
@@ -90,11 +128,14 @@ MenuFunctions::MenuFunctions()
   
     if(!touched || points == 0)
     {
+      data->state = LV_INDEV_STATE_REL;
       return false;
     }
   
-    if(touchX[0]>WIDTH_1 || touchY[0] > HEIGHT_1)
+    if (touchX[0] < 0 || touchY[0] < 0 ||
+        touchX[0] >= display_obj.tft.width() || touchY[0] >= display_obj.tft.height())
     {
+      data->state = LV_INDEV_STATE_REL;
       Serial.println("Y or y outside of expected parameters..");
       Serial.print("y:");
       Serial.print(touchX[0]);
@@ -155,9 +196,12 @@ MenuFunctions::MenuFunctions()
     extern WiFiScan wifi_scan_obj;
   
     lv_obj_t * list1 = lv_list_create(lv_scr_act(), NULL);
-    lv_obj_set_size(list1, 320, 240);
+    lv_obj_set_size(list1, 320, 224);
     lv_obj_set_width(list1, LV_HOR_RES);
-    lv_obj_align(list1, NULL, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_pos(list1, 0, 16);
+    #ifdef T_DECK
+      deckLVStatusBar();
+    #endif
   
     lv_obj_t * list_btn;
   
@@ -258,9 +302,12 @@ MenuFunctions::MenuFunctions()
     extern EvilPortal evil_portal_obj;
   
     lv_obj_t * list1 = lv_list_create(lv_scr_act(), NULL);
-    lv_obj_set_size(list1, 320, 240);
+    lv_obj_set_size(list1, 320, 224);
     lv_obj_set_width(list1, LV_HOR_RES);
-    lv_obj_align(list1, NULL, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_pos(list1, 0, 16);
+    #ifdef T_DECK
+      deckLVStatusBar();
+    #endif
   
     lv_obj_t * list_btn;
   
@@ -340,9 +387,12 @@ MenuFunctions::MenuFunctions()
     extern LinkedList<AirTag>* airtags;
   
     lv_obj_t * list1 = lv_list_create(lv_scr_act(), NULL);
-    lv_obj_set_size(list1, 320, 240);
+    lv_obj_set_size(list1, 320, 224);
     lv_obj_set_width(list1, LV_HOR_RES);
-    lv_obj_align(list1, NULL, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_pos(list1, 0, 16);
+    #ifdef T_DECK
+      deckLVStatusBar();
+    #endif
   
     lv_obj_t * list_btn;
   
@@ -508,20 +558,29 @@ MenuFunctions::MenuFunctions()
     extern LinkedList<ssid>* ssids;
     
     String display_string = "";
+    #ifdef T_DECK
+      lv_obj_clean(lv_scr_act());
+      deckLVStatusBar();
+    #endif
     // Create a keyboard and apply the styles
     kb = lv_keyboard_create(lv_scr_act(), NULL);
     lv_obj_set_size(kb, LV_HOR_RES, LV_VER_RES / 2);
+    #ifdef T_DECK
+      lv_obj_set_pos(kb, 0, 120);
+    #endif
     lv_obj_set_event_cb(kb, add_ssid_keyboard_event_cb);
   
     // Create one text area
     // Store all SSIDs
     ta1 = lv_textarea_create(lv_scr_act(), NULL);
     lv_textarea_set_one_line(ta1, false);
-    lv_obj_set_width(ta1, LV_HOR_RES);
+    lv_obj_set_width(ta1, LV_HOR_RES - 12);
     lv_obj_set_height(ta1, (LV_VER_RES / 2) - 35);
-    lv_obj_set_pos(ta1, 5, 20);
+    lv_obj_set_pos(ta1, 6, 19);
     lv_textarea_set_cursor_hidden(ta1, true);
-    lv_obj_align(ta1, NULL, LV_ALIGN_IN_TOP_MID, NULL, NULL);
+    #ifndef T_DECK
+      lv_obj_align(ta1, NULL, LV_ALIGN_IN_TOP_MID, NULL, NULL);
+    #endif
     lv_textarea_set_placeholder_text(ta1, text_table1[0]);
   
     // Create second text area
@@ -529,7 +588,13 @@ MenuFunctions::MenuFunctions()
     ta2 = lv_textarea_create(lv_scr_act(), ta1);
     lv_textarea_set_cursor_hidden(ta2, false);
     lv_textarea_set_one_line(ta2, true);
-    lv_obj_align(ta2, NULL, LV_ALIGN_IN_TOP_MID, NULL, (LV_VER_RES / 2) - 35);
+    lv_obj_set_event_cb(ta2, ta_event_cb);
+    #ifdef T_DECK
+      lv_obj_set_pos(ta2, 6, 91);
+      lv_obj_set_size(ta2, LV_HOR_RES - 12, 26);
+    #else
+      lv_obj_align(ta2, NULL, LV_ALIGN_IN_TOP_MID, NULL, (LV_VER_RES / 2) - 35);
+    #endif
     lv_textarea_set_text(ta2, "");
     lv_textarea_set_placeholder_text(ta2, text_table1[1]);
   
@@ -541,10 +606,86 @@ MenuFunctions::MenuFunctions()
   
     // Focus it on one of the text areas to start
     lv_keyboard_set_textarea(kb, ta2);
+#ifdef T_DECK
+    tdeck_focused_textarea = ta2;
+    tdeck_text_entry_active = true;
+#endif
     lv_keyboard_set_cursor_manage(kb, true);
     
   }
+
+  #ifdef T_DECK
+  void MenuFunctions::addWiFiCredentialsGFX(const String &ssid) {
+    lv_obj_clean(lv_scr_act());
+    deckLVStatusBar();
+    kb = lv_keyboard_create(lv_scr_act(), NULL);
+    lv_obj_set_size(kb, 320, 128);
+    lv_obj_align(kb, NULL, LV_ALIGN_IN_BOTTOM_MID, 0, 0);
+    lv_obj_set_event_cb(kb, wifi_credentials_keyboard_event_cb);
+    credentialStatus = lv_label_create(lv_scr_act(), nullptr);
+    lv_label_set_text(credentialStatus, "WI-FI SETUP  |  Enter saves");
+    lv_obj_set_pos(credentialStatus, 6, 19);
+    const String previousSsid = settings_obj.loadSetting<String>("WiFiSSID");
+
+    ta1 = lv_textarea_create(lv_scr_act(), NULL);
+    lv_obj_set_size(ta1, LV_HOR_RES - 12, 30);
+    lv_obj_set_pos(ta1, 6, 38);
+    lv_textarea_set_one_line(ta1, true);
+    lv_obj_set_event_cb(ta1, ta_event_cb);
+    lv_textarea_set_placeholder_text(ta1, "Wi-Fi network name (SSID)");
+    lv_textarea_set_max_length(ta1, 32);
+    lv_textarea_set_text(ta1, ssid.length() ? ssid.c_str() : previousSsid.c_str());
+
+    ta2 = lv_textarea_create(lv_scr_act(), ta1);
+    lv_obj_set_size(ta2, LV_HOR_RES - 12, 30);
+    lv_obj_set_pos(ta2, 6, 75);
+    lv_textarea_set_one_line(ta2, true);
+    lv_obj_set_event_cb(ta2, ta_event_cb);
+    lv_textarea_set_pwd_mode(ta2, true);
+    lv_textarea_set_placeholder_text(ta2, "Wi-Fi password");
+    lv_textarea_set_max_length(ta2, 63);
+    lv_textarea_set_text(ta2, "");
+    if (!ssid.length() || ssid == previousSsid)
+      lv_textarea_set_text(ta2, settings_obj.loadSetting<String>("WiFiPassword").c_str());
+
+    tdeck_focused_textarea = ssid.length() ? ta2 : ta1;
+    lv_keyboard_set_textarea(kb, tdeck_focused_textarea);
+    tdeck_text_entry_active = true;
+  }
+
+  void wifi_credentials_keyboard_event_cb(lv_obj_t * keyboard, lv_event_t event) {
+    extern MenuFunctions menu_function_obj;
+    extern Display display_obj;
+    lv_keyboard_def_event_cb(keyboard, event);
+    if (event == LV_EVENT_APPLY) {
+      if (tdeck_focused_textarea == ta1) {
+        lv_keyboard_set_textarea(kb, ta2);
+        tdeck_focused_textarea = ta2;
+        return;
+      }
+      const String ssid_text = lv_textarea_get_text(ta1);
+      const String password_text = lv_textarea_get_text(ta2);
+      if (settings_obj.saveWiFiCredentials(ssid_text, password_text)) {
+        Serial.println(F("Wi-Fi credentials saved"));
+      } else {
+        lv_label_set_text(credentialStatus, "Could not save. Check the network name.");
+        return;
+      }
+      tdeck_text_entry_active = false;
+      tdeck_focused_textarea = NULL;
+      menu_function_obj.deinitLVGL();
+      menu_function_obj.resumeWizardAfterWiFi();
+      display_obj.exit_draw = true;
+    } else if (event == LV_EVENT_CANCEL) {
+      tdeck_text_entry_active = false;
+      tdeck_focused_textarea = NULL;
+      menu_function_obj.deinitLVGL();
+      display_obj.exit_draw = true;
+    }
+  }
   
+  #endif
+
   // Keyboard callback dedicated to joining wifi
   void add_ssid_keyboard_event_cb(lv_obj_t * keyboard, lv_event_t event){
     extern Display display_obj;
@@ -574,6 +715,9 @@ MenuFunctions::MenuFunctions()
       lv_textarea_set_text(ta2, "");
     }else if(event == LV_EVENT_CANCEL){
       printf("LV_EVENT_CANCEL\n");
+#ifdef T_DECK
+      tdeck_text_entry_active = false;
+#endif
       menu_function_obj.deinitLVGL();
       display_obj.exit_draw = true; // set everything back to normal
     }
@@ -583,8 +727,12 @@ MenuFunctions::MenuFunctions()
   void ta_event_cb(lv_obj_t * ta, lv_event_t event)
   {
     if(event == LV_EVENT_CLICKED) {
-      if(kb != NULL)
+      if(kb != NULL) {
         lv_keyboard_set_textarea(kb, ta);
+#ifdef T_DECK
+        tdeck_focused_textarea = ta;
+#endif
+      }
     }
   
   }
@@ -593,6 +741,9 @@ MenuFunctions::MenuFunctions()
 //// END LV_ARDUINO STUFF
 
 void MenuFunctions::buttonNotSelected(uint8_t b, int8_t x) {
+#ifdef T_DECK
+  if (current_menu != &mainMenu) return;
+#endif
   if (x == -1)
     x = b;
   display_obj.tft.setFreeFont(MENU_FONT);
@@ -608,6 +759,12 @@ void MenuFunctions::buttonNotSelected(uint8_t b, int8_t x) {
 }
 
 void MenuFunctions::buttonSelected(uint8_t b, int8_t x) {
+#ifdef T_DECK
+  if (current_menu != &mainMenu) {
+    this->displayCurrentMenu(this->menu_start_index);
+    return;
+  }
+#endif
   if (x == -1)
     x = b;
   display_obj.tft.setFreeFont(MENU_FONT);
@@ -627,9 +784,70 @@ void MenuFunctions::main(uint32_t currentTime)
 {
   #ifdef T_DECK
   extern Trackball trackball_obj;
+  bool tdeck_keyboard_up = false;
+  bool tdeck_keyboard_down = false;
+  bool tdeck_keyboard_select = false;
+  bool tdeck_keyboard_back = false;
+  bool tdeck_keyboard_left = false;
+  bool tdeck_keyboard_right = false;
+
+  // The T-Deck keyboard controller is an I2C character device at 0x55. Its
+  // character mode also reports Enter (CR) and Backspace (BS).
+  if ((uint32_t)(currentTime - tdeck_last_keyboard_poll) >= 10) {
+    tdeck_last_keyboard_poll = currentTime;
+    if (Wire.requestFrom(TDECK_KEYBOARD_I2C_ADDRESS, (uint8_t)1) == 1 && Wire.available()) {
+      const uint8_t key = Wire.read();
+      if (key == 0) {
+        if (++tdeck_keyboard_release_samples >= 10) {
+          tdeck_last_navigation_key = 0;
+          tdeck_keyboard_release_samples = 0;
+        }
+      } else if (tdeck_text_entry_active && tdeck_focused_textarea != NULL) {
+        tdeck_last_navigation_key = 0;
+        tdeck_keyboard_release_samples = 0;
+        if (key == 0x08 || key == 0x7F) {
+          lv_textarea_del_char(tdeck_focused_textarea);
+        } else if (key == 0x0D || key == 0x0A) {
+          lv_event_send(kb, LV_EVENT_APPLY, NULL);
+        } else if (key >= 32 && key <= 126) {
+          lv_textarea_add_char(tdeck_focused_textarea, key);
+        }
+      } else {
+        tdeck_keyboard_release_samples = 0;
+        if (key != tdeck_last_navigation_key) {
+          if (key == 'w' || key == 'W') tdeck_keyboard_up = true;
+          else if (key == 's' || key == 'S') tdeck_keyboard_down = true;
+          else if (key == 'j' || key == 'J') tdeck_keyboard_left = true;
+          else if (key == 'l' || key == 'L') tdeck_keyboard_right = true;
+          else if (key == 'd' || key == 'D' || key == 0x0D || key == 0x0A) tdeck_keyboard_select = true;
+          else if (key == 'a' || key == 'A' || key == 0x08 || key == 0x7F) tdeck_keyboard_back = true;
+        }
+        tdeck_last_navigation_key = key;
+      }
+    } else if (++tdeck_keyboard_release_samples >= 10) {
+      tdeck_last_navigation_key = 0;
+      tdeck_keyboard_release_samples = 0;
+    }
+  }
+
+  if (tdeck_keyboard_back && firstRunWizardActive && current_menu == &wifiSetupMenu) {
+    handleFirstRunWizard(false, 0, 0, false, false, true, false, false);
+    return;
+  }
+  if (tdeck_keyboard_back && current_menu != NULL && current_menu->parentMenu != NULL &&
+      (wifi_scan_obj.currentScanMode == WIFI_SCAN_OFF ||
+       wifi_scan_obj.currentScanMode == OTA_UPDATE ||
+       wifi_scan_obj.currentScanMode == SHOW_INFO ||
+       wifi_scan_obj.currentScanMode == ESP_UPDATE)) {
+    this->changeMenu(current_menu->parentMenu);
+  }
   #endif
   // Some function exited and we need to go back to normal
   if (display_obj.exit_draw) {
+#ifdef T_DECK
+    tdeck_text_entry_active = false;
+    tdeck_focused_textarea = NULL;
+#endif
     wifi_scan_obj.currentScanMode = WIFI_SCAN_OFF;
     display_obj.exit_draw = false;
     this->orientDisplay();
@@ -660,6 +878,12 @@ void MenuFunctions::main(uint32_t currentTime)
     }
   }
 
+
+#ifdef T_DECK
+  // The LVGL pointer driver owns the GT911 while an LVGL form is shown.
+  if (wifi_scan_obj.currentScanMode == LV_JOIN_WIFI ||
+      wifi_scan_obj.currentScanMode == LV_ADD_SSID) return;
+#endif
 
   boolean pressed = false;
   // This is code from bodmer's keypad example
@@ -757,6 +981,33 @@ void MenuFunctions::main(uint32_t currentTime)
   #ifdef HAS_BUTTONS
 
     bool c_btn_press = c_btn.justPressed();
+    #ifdef T_DECK
+      const int mode = wifi_scan_obj.currentScanMode;
+      if (tdeck_text_entry_active) return;
+      if (mode == WIFI_SCAN_GPS_DATA || mode == WIFI_SCAN_GPS_NMEA) {
+        const bool backTouch = pressed && t_x[0] >= 216 && t_x[0] < 320 &&
+                               t_y[0] >= 16 && t_y[0] < 52;
+        if (backTouch || tdeck_keyboard_back || c_btn_press) {
+          wifi_scan_obj.StartScan(WIFI_SCAN_OFF);
+          touchRearmLocked = true;
+          touchReleaseFrames = 0;
+          changeMenu(&gpsInfoMenu);
+        }
+        return;
+      }
+      if (mode == WIFI_SCAN_OFF || mode == OTA_UPDATE || mode == SHOW_INFO ||
+          mode == ESP_UPDATE) {
+        if (firstRunWizardActive && current_menu == &wifiSetupMenu) {
+          handleFirstRunWizard(pressed, t_x[0], t_y[0], tdeck_keyboard_up,
+                               tdeck_keyboard_down, tdeck_keyboard_left,
+                               tdeck_keyboard_right, c_btn_press || tdeck_keyboard_select);
+          return;
+        }
+        handleDeckMenu(pressed, t_x[0], t_y[0], tdeck_keyboard_up, tdeck_keyboard_down,
+                       tdeck_keyboard_left, tdeck_keyboard_right, c_btn_press || tdeck_keyboard_select);
+        return;
+      }
+    #endif
 
     #ifndef HAS_ST7789
     
@@ -831,7 +1082,7 @@ void MenuFunctions::main(uint32_t currentTime)
 
   // Check if any key coordinate boxes contain the touch coordinates
   // This is for when on a menu
-  #ifdef HAS_ST7789
+  #if defined(HAS_ST7789) && !defined(T_DECK)
     if ((wifi_scan_obj.currentScanMode != WIFI_ATTACK_BEACON_SPAM) &&
         (wifi_scan_obj.currentScanMode != WIFI_ATTACK_AP_SPAM) &&
         (wifi_scan_obj.currentScanMode != WIFI_ATTACK_AUTH) &&
@@ -901,14 +1152,18 @@ void MenuFunctions::main(uint32_t currentTime)
       #ifndef MARAUDER_M5STICKC
       bool u_btn_pressed = false;
       #ifdef T_DECK
-        u_btn_pressed = trackball_obj.menuPress(TRACKBALL_UP);
+        u_btn_pressed = trackball_obj.menuPress(TRACKBALL_UP) || tdeck_keyboard_up;
       #else
         u_btn_pressed = u_btn.justPressed();
       #endif
         if (u_btn_pressed){
           if ((wifi_scan_obj.currentScanMode == WIFI_SCAN_OFF) ||
               (wifi_scan_obj.currentScanMode == OTA_UPDATE)) {
-            if (current_menu->selected > 0) {
+            if (current_menu == &mainMenu) {
+              current_menu->selected = current_menu->selected < 2
+                  ? current_menu->selected + 4 : current_menu->selected - 2;
+              this->displayCurrentMenu();
+            } else if (current_menu->selected > 0) {
               current_menu->selected--;
               // Page up
               if (current_menu->selected < this->menu_start_index) {
@@ -942,14 +1197,17 @@ void MenuFunctions::main(uint32_t currentTime)
       #endif
       bool d_btn_pressed = false;
       #ifdef T_DECK
-        d_btn_pressed = trackball_obj.menuPress(TRACKBALL_DOWN);
+        d_btn_pressed = trackball_obj.menuPress(TRACKBALL_DOWN) || tdeck_keyboard_down;
       #else
         d_btn_pressed = d_btn.justPressed();
       #endif
       if (d_btn_pressed){
         if ((wifi_scan_obj.currentScanMode == WIFI_SCAN_OFF) ||
             (wifi_scan_obj.currentScanMode == OTA_UPDATE)) {
-          if (current_menu->selected < current_menu->list->size() - 1) {
+          if (current_menu == &mainMenu) {
+            current_menu->selected = (current_menu->selected + 2) % current_menu->list->size();
+            this->displayCurrentMenu();
+          } else if (current_menu->selected < current_menu->list->size() - 1) {
             current_menu->selected++;
             this->buttonSelected(current_menu->selected - this->menu_start_index, current_menu->selected);
             if (!current_menu->list->get(current_menu->selected - 1).selected)
@@ -980,9 +1238,11 @@ void MenuFunctions::main(uint32_t currentTime)
             wifi_scan_obj.changeChannel(14);
         }
       }
+      #ifndef T_DECK
       if(c_btn_press){
         current_menu->list->get(current_menu->selected).callable();
       }
+      #endif
     #endif
   #endif
 }
@@ -1354,6 +1614,7 @@ String MenuFunctions::callSetting(String key) {
   if (setting_type == "bool") {
     return "bool";
   }
+  return setting_type;
 }
 
 void MenuFunctions::displaySetting(String key, Menu* menu, int index) {
@@ -1386,6 +1647,269 @@ void MenuFunctions::displaySetting(String key, Menu* menu, int index) {
     
 }
 
+#ifdef T_DECK
+void MenuFunctions::resumeWizardAfterWiFi() {
+  if (firstRunWizardActive) {
+    firstRunWizardStep = 1;
+    current_menu = &wifiSetupMenu;
+  }
+}
+
+void MenuFunctions::openSettingChoice(const String &key) {
+  settingChoiceMenu.name = key == "Brightness" ? "Backlight brightness" :
+                           key == "TextScale" ? "Text size" : key;
+  settingChoiceMenu.parentMenu = &settingsMenu;
+  settingChoiceMenu.selected = 0;
+  settingChoiceMenu.list->clear();
+  addNodes(&settingChoiceMenu, "Back", TFT_LIGHTGREY, nullptr, 0,
+           [this]() { changeMenu(&settingsMenu); });
+  if (key == "Brightness") {
+    for (int level = 20; level <= 100; level += 20) {
+      addNodes(&settingChoiceMenu, String(level) + "%", TFT_CYAN, nullptr, DEVICE,
+               [this, level]() {
+        if (settings_obj.saveSetting<int>("Brightness", level)) setTDeckBrightness(level);
+        changeMenu(&settingsMenu);
+      });
+      if (settings_obj.loadSetting<int>("Brightness") == level)
+        settingChoiceMenu.selected = level / 20;
+    }
+  } else if (key == "TextScale") {
+    addNodes(&settingChoiceMenu, "Compact", TFT_CYAN, nullptr, DEVICE, [this]() {
+      settings_obj.saveSetting<int>("TextScale", 1);
+      changeMenu(&settingsMenu);
+    });
+    addNodes(&settingChoiceMenu, "Large", TFT_CYAN, nullptr, DEVICE, [this]() {
+      settings_obj.saveSetting<int>("TextScale", 2);
+      changeMenu(&settingsMenu);
+    });
+    settingChoiceMenu.selected = settings_obj.loadSetting<int>("TextScale") == 2 ? 2 : 1;
+  } else {
+    addNodes(&settingChoiceMenu, "Off", TFT_CYAN, nullptr, DEVICE, [this, key]() {
+      settings_obj.saveSetting<bool>(key, false);
+      changeMenu(&settingsMenu);
+    });
+    addNodes(&settingChoiceMenu, "On", TFT_CYAN, nullptr, DEVICE, [this, key]() {
+      settings_obj.saveSetting<bool>(key, true);
+      changeMenu(&settingsMenu);
+    });
+    settingChoiceMenu.selected = settings_obj.loadSetting<bool>(key) ? 2 : 1;
+  }
+  changeMenu(&settingChoiceMenu);
+}
+
+void MenuFunctions::openDiagnosticReport(const String &title, Menu *parent) {
+  diagnosticReportMenu.name = title;
+  diagnosticReportMenu.parentMenu = parent;
+  diagnosticReportMenu.selected = 0;
+  diagnosticReportMenu.list->clear();
+  addNodes(&diagnosticReportMenu, text09, TFT_LIGHTGREY, nullptr, 0,
+           [this]() { changeMenu(diagnosticReportMenu.parentMenu); });
+}
+
+void MenuFunctions::addDiagnosticLine(const String &label) {
+  addNodes(&diagnosticReportMenu, label, TFT_CYAN, nullptr, 0, []() {});
+}
+
+void MenuFunctions::refreshSDBrowser() {
+  if (!sdBrowserMenu.list) return;
+  sdBrowserMenu.list->clear();
+  sdBrowserMenu.parentMenu = &filesMenu;
+  addNodes(&sdBrowserMenu, text09, TFT_LIGHTGREY, nullptr, 0, [this]() {
+    changeMenu(sdBrowserMenu.parentMenu);
+  });
+
+  if (!sd_obj.supported && !sd_obj.initSD()) {
+    addNodes(&sdBrowserMenu, "SD card unavailable; tap to retry", TFT_ORANGE, nullptr, SD_UPDATE,
+             [this]() { refreshSDBrowser(); changeMenu(&sdBrowserMenu); });
+    return;
+  }
+
+  File directory = SD.open(sdBrowserPath.c_str());
+  if (!directory || !directory.isDirectory()) {
+    if (directory) directory.close();
+    if (sd_obj.supported) {
+      SD.end();
+      sd_obj.supported = false;
+      if (sd_obj.initSD()) directory = SD.open(sdBrowserPath.c_str());
+    }
+  }
+  if (!directory || !directory.isDirectory()) {
+    if (directory) directory.close();
+    addNodes(&sdBrowserMenu, "Cannot open this folder", TFT_ORANGE, nullptr, 0, []() {});
+    return;
+  }
+
+  if (sdBrowserPath != "/") {
+    addNodes(&sdBrowserMenu, "..  Parent folder", TFT_CYAN, nullptr, SD_UPDATE, [this]() {
+      const int slash = sdBrowserPath.lastIndexOf('/');
+      sdBrowserPath = (slash <= 0) ? "/" : sdBrowserPath.substring(0, slash);
+      refreshSDBrowser();
+      changeMenu(&sdBrowserMenu);
+    });
+  }
+
+  File entry = directory.openNextFile();
+  uint8_t added = 0;
+  while (entry && added < 48) {
+    String name = String(entry.name());
+    const bool isDirectory = entry.isDirectory();
+    const uint32_t bytes = entry.size();
+    entry.close();
+    if (name.startsWith("/")) {
+      const int slash = name.lastIndexOf('/');
+      name = name.substring(slash + 1);
+    }
+    if (name.length()) {
+      String childPath = sdBrowserPath;
+      if (childPath != "/") childPath += "/";
+      childPath += name;
+      String label = isDirectory ? String("[DIR] ") + name : name + "  " + String(bytes) + " B";
+      addNodes(&sdBrowserMenu, label, isDirectory ? TFT_CYAN : TFT_WHITE, nullptr, SD_UPDATE,
+               [this, childPath, name, isDirectory, bytes]() {
+        if (isDirectory) {
+          sdBrowserPath = childPath;
+          refreshSDBrowser();
+          changeMenu(&sdBrowserMenu);
+          return;
+        }
+        openDiagnosticReport(name, &sdBrowserMenu);
+        addDiagnosticLine("Path: " + childPath);
+        addDiagnosticLine("Size: " + String(bytes) + " bytes");
+        addDiagnosticLine("File is stored on the SD card");
+        changeMenu(&diagnosticReportMenu);
+      });
+      ++added;
+    }
+    entry = directory.openNextFile();
+  }
+  directory.close();
+  if (added == 0) addNodes(&sdBrowserMenu, "Folder is empty", TFT_LIGHTGREY, nullptr, 0, []() {});
+}
+
+void MenuFunctions::showChannelSummary() {
+  extern LinkedList<AccessPoint>* access_points;
+  if (wifi_scan_obj.currentScanMode != WIFI_SCAN_OFF) return;
+
+  openDiagnosticReport("Observed APs per channel", &wifiMenu);
+  unsigned counts[15] = {};
+  unsigned total = 0;
+  if (access_points != nullptr) {
+    for (int i = 0; i < access_points->size(); ++i) {
+      const auto record = access_points->get(i);
+      if (record.channel >= 1 && record.channel <= 14) {
+        ++counts[record.channel];
+        ++total;
+      }
+    }
+  }
+  if (!total) {
+    addDiagnosticLine("Run Scan APs first");
+  } else {
+    addDiagnosticLine("Recorded APs: " + String(total));
+    for (int channel = 1; channel <= 14; ++channel) {
+      addDiagnosticLine("CH " + String(channel) + ": " + String(counts[channel]));
+    }
+  }
+  changeMenu(&diagnosticReportMenu);
+}
+
+void MenuFunctions::findWiFiNetworks() {
+  if (wifi_scan_obj.currentScanMode != WIFI_SCAN_OFF) return;
+
+  networkSetupMenu.selected = 0;
+  networkSetupMenu.list->clear();
+  addNodes(&networkSetupMenu, text09, TFT_LIGHTGREY, nullptr, 0,
+           [this]() { changeMenu(networkSetupMenu.parentMenu ? networkSetupMenu.parentMenu : &settingsMenu); });
+  display_obj.updateBanner("Scanning for Wi-Fi...");
+  const wifi_mode_t previousMode = WiFi.getMode();
+  const int found = WiFi.scanNetworks(false, false, true, 180);
+
+  String seen[24];
+  int shown = 0;
+  for (int i = 0; i < found && shown < 24; ++i) {
+    const String ssid = WiFi.SSID(i);
+    if (!ssid.length()) continue;
+    bool duplicate = false;
+    for (int j = 0; j < shown; ++j) {
+      if (ssid == seen[j]) {
+        duplicate = true;
+        break;
+      }
+    }
+    if (duplicate) continue;
+    seen[shown++] = ssid;
+    const String label = ssid + "  " + String(WiFi.RSSI(i)) + " dBm";
+    addNodes(&networkSetupMenu, label, TFT_CYAN, nullptr, JOIN_WIFI, [this, ssid]() {
+      wifi_scan_obj.currentScanMode = LV_JOIN_WIFI;
+      addWiFiCredentialsGFX(ssid);
+    });
+  }
+  WiFi.scanDelete();
+  if (WiFi.getMode() != previousMode) WiFi.mode(previousMode);
+  if (!shown) {
+    addNodes(&networkSetupMenu, found < 0 ? "Scan failed" : "No networks found",
+             TFT_LIGHTGREY, nullptr, 0, []() {});
+  }
+  addNodes(&networkSetupMenu, "Enter network manually", TFT_CYAN, nullptr, JOIN_WIFI, [this]() {
+    wifi_scan_obj.currentScanMode = LV_JOIN_WIFI;
+    addWiFiCredentialsGFX();
+  });
+  addNodes(&networkSetupMenu, "Scan again", TFT_CYAN, nullptr, WIFI,
+           [this]() { findWiFiNetworks(); });
+  changeMenu(&networkSetupMenu);
+}
+
+void MenuFunctions::showWiFiLinkDetails() {
+  openDiagnosticReport("Wi-Fi link details", &wifiMenu);
+  if (WiFi.status() == WL_CONNECTED) {
+    addDiagnosticLine("SSID: " + WiFi.SSID());
+    addDiagnosticLine("IP: " + WiFi.localIP().toString());
+    addDiagnosticLine("Gateway: " + WiFi.gatewayIP().toString());
+    addDiagnosticLine("CH " + String(WiFi.channel()) + " / " + String(WiFi.RSSI()) + " dBm");
+  } else {
+    addDiagnosticLine("Station disconnected");
+    addDiagnosticLine("Settings: Connect saved Wi-Fi");
+  }
+  changeMenu(&diagnosticReportMenu);
+}
+#ifdef HAS_BT
+void MenuFunctions::showPassiveBleSurvey() {
+  if (wifi_scan_obj.currentScanMode != WIFI_SCAN_OFF) return;
+  openDiagnosticReport("BLE survey", &bluetoothMenu);
+  if (NimBLEDevice::getInitialized()) {
+    addDiagnosticLine("Bluetooth is busy. Stop the current tool.");
+    changeMenu(&diagnosticReportMenu);
+    return;
+  }
+
+  display_obj.updateBanner("Listening for BLE...");
+  NimBLEDevice::init("");
+  if (!NimBLEDevice::getInitialized()) {
+    addDiagnosticLine("Could not initialize Bluetooth");
+    changeMenu(&diagnosticReportMenu);
+    return;
+  }
+  NimBLEScan *scan = NimBLEDevice::getScan();
+  scan->setActiveScan(false);
+  scan->setAdvertisedDeviceCallbacks(nullptr, false);
+  scan->setMaxResults(32);
+  scan->clearResults();
+  auto results = scan->start(3, false);
+  const int count = results.getCount();
+  int strongest = -127;
+  for (int i = 0; i < count; ++i)
+    strongest = max(strongest, results.getDevice(i).getRSSI());
+  scan->clearResults();
+  NimBLEDevice::deinit(false);
+
+  addDiagnosticLine("Observed addresses: " + String(count));
+  if (count) addDiagnosticLine("Strongest: " + String(strongest) + " dBm");
+  if (count == 32) addDiagnosticLine("Result limit reached");
+  changeMenu(&diagnosticReportMenu);
+}
+#endif
+#endif
+
 // Function to build the menus
 void MenuFunctions::RunSetup()
 {
@@ -1406,16 +1930,30 @@ void MenuFunctions::RunSetup()
   wifiMenu.list = new LinkedList<MenuNode>(); // Get list in second menu ready
   bluetoothMenu.list = new LinkedList<MenuNode>(); // Get list in third menu ready
   deviceMenu.list = new LinkedList<MenuNode>();
+#ifdef T_DECK
+  filesMenu.list = new LinkedList<MenuNode>();
+  sdBrowserMenu.list = new LinkedList<MenuNode>();
+  powerMenu.list = new LinkedList<MenuNode>();
+  rebootConfirmMenu.list = new LinkedList<MenuNode>();
+  settingChoiceMenu.list = new LinkedList<MenuNode>();
+#endif
   #ifdef HAS_GPS
+#ifdef T_DECK
+    // The T-Deck Plus has an onboard receiver even when startup UART probing
+    // has not seen a sentence yet. Allocate this menu before adding its rows.
+    gpsInfoMenu.list = new LinkedList<MenuNode>();
+#else
     if (gps_obj.getGpsModuleStatus()) {
       gpsInfoMenu.list = new LinkedList<MenuNode>();
     }
+#endif
   #endif
 
   // Device menu stuff
   failedUpdateMenu.list = new LinkedList<MenuNode>();
   whichUpdateMenu.list = new LinkedList<MenuNode>();
   confirmMenu.list = new LinkedList<MenuNode>();
+  headlessConfirmMenu.list = new LinkedList<MenuNode>();
   updateMenu.list = new LinkedList<MenuNode>();
   settingsMenu.list = new LinkedList<MenuNode>();
   specSettingMenu.list = new LinkedList<MenuNode>();
@@ -1467,11 +2005,24 @@ void MenuFunctions::RunSetup()
 
   // Work menu names
   mainMenu.name = text_table1[6];
+#ifdef T_DECK
+  mainMenu.name = "Main menu";
+  const int storedLayout = settings_obj.loadSetting<int>("MenuLayout");
+  if (settings_obj.getSettingType("MenuLayout") == "int" && storedLayout >= 0 && storedLayout <= 2)
+    layout = static_cast<Layout>(storedLayout);
+#endif
   wifiMenu.name = text_table1[7];
   deviceMenu.name = text_table1[9];
   failedUpdateMenu.name = text_table1[11];
   whichUpdateMenu.name = text_table1[12];
   confirmMenu.name = text_table1[13];
+  headlessConfirmMenu.name = "Enable headless mode?";
+#ifdef T_DECK
+  filesMenu.name = "Files";
+  sdBrowserMenu.name = "SD card";
+  powerMenu.name = "Power";
+  rebootConfirmMenu.name = "Restart device?";
+#endif
   updateMenu.name = text_table1[15];
   languageMenu.name = text_table1[16]; 
   infoMenu.name = text_table1[17];
@@ -1513,6 +2064,47 @@ void MenuFunctions::RunSetup()
 
   // Build Main Menu
   mainMenu.parentMenu = NULL;
+#ifdef T_DECK
+  this->addNodes(&mainMenu, "Wi-Fi", TFT_GREEN, NULL, WIFI, [this]() {
+    this->changeMenu(&wifiMenu);
+  });
+  this->addNodes(&mainMenu, "Bluetooth", TFT_CYAN, NULL, BLUETOOTH, [this]() {
+    this->changeMenu(&bluetoothMenu);
+  });
+  this->addNodes(&mainMenu, "Files", TFT_BLUE, NULL, SD_UPDATE, [this]() {
+    this->changeMenu(&filesMenu);
+  });
+#ifdef HAS_GPS
+  this->addNodes(&mainMenu, "GPS", TFT_ORANGE, NULL, GPS_MENU, [this]() {
+    this->changeMenu(&gpsInfoMenu);
+  });
+#endif
+  this->addNodes(&mainMenu, "Device", TFT_WHITE, NULL, DEVICE, [this]() {
+    this->changeMenu(&deviceMenu);
+  });
+  this->addNodes(&mainMenu, "Settings", TFT_YELLOW, NULL, KEYBOARD_ICO, [this]() {
+    this->changeMenu(&settingsMenu);
+  });
+  powerMenu.parentMenu = &deviceMenu;
+  this->addNodes(&powerMenu, text09, TFT_LIGHTGREY, NULL, 0, [this]() {
+    changeMenu(powerMenu.parentMenu);
+  });
+  this->addNodes(&powerMenu, text_table1[63], TFT_PURPLE, NULL, HEADLESS, [this]() {
+    headlessConfirmMenu.parentMenu = &powerMenu;
+    changeMenu(&headlessConfirmMenu);
+  });
+  this->addNodes(&powerMenu, text_table1[30], TFT_LIGHTGREY, NULL, REBOOT, [this]() {
+    rebootConfirmMenu.parentMenu = &powerMenu;
+    changeMenu(&rebootConfirmMenu);
+  });
+  rebootConfirmMenu.parentMenu = &powerMenu;
+  this->addNodes(&rebootConfirmMenu, "Cancel", TFT_LIGHTGREY, NULL, 0, [this]() {
+    changeMenu(rebootConfirmMenu.parentMenu);
+  });
+  this->addNodes(&rebootConfirmMenu, "Restart now", TFT_RED, NULL, REBOOT, []() {
+    ESP.restart();
+  });
+#else
   this->addNodes(&mainMenu, text_table1[7], TFT_GREEN, NULL, WIFI, [this]() {
     this->changeMenu(&wifiMenu);
   });
@@ -1522,7 +2114,21 @@ void MenuFunctions::RunSetup()
   this->addNodes(&mainMenu, text_table1[9], TFT_BLUE, NULL, DEVICE, [this]() {
     this->changeMenu(&deviceMenu);
   });
-    this->addNodes(&mainMenu, text_table1[63], TFT_PURPLE, NULL, HEADLESS, []() {
+  this->addNodes(&mainMenu, "Settings", TFT_YELLOW, NULL, KEYBOARD_ICO, [this]() {
+    this->changeMenu(&settingsMenu);
+  });
+    this->addNodes(&mainMenu, text_table1[63], TFT_PURPLE, NULL, HEADLESS, [this]() {
+      changeMenu(&headlessConfirmMenu);
+    });
+#ifdef T_DECK
+  headlessConfirmMenu.parentMenu = &powerMenu;
+#else
+  headlessConfirmMenu.parentMenu = &mainMenu;
+#endif
+  this->addNodes(&headlessConfirmMenu, "Cancel", TFT_LIGHTGREY, NULL, 0, [this]() {
+    changeMenu(headlessConfirmMenu.parentMenu);
+  });
+  this->addNodes(&headlessConfirmMenu, "Enable headless mode", TFT_ORANGE, NULL, HEADLESS, []() {
       #ifdef HAS_SCREEN
         #ifdef MARAUDER_MINI
           digitalWrite(TFT_BL, HIGH);
@@ -1538,6 +2144,7 @@ void MenuFunctions::RunSetup()
   this->addNodes(&mainMenu, text_table1[30], TFT_LIGHTGREY, NULL, REBOOT, []() {
     ESP.restart();
   });
+#endif
 
   // Build WiFi Menu
   wifiMenu.parentMenu = &mainMenu; // Main Menu is second menu parent
@@ -1556,6 +2163,14 @@ void MenuFunctions::RunSetup()
   this->addNodes(&wifiMenu, text_table1[33], TFT_PURPLE, NULL, GENERAL_APPS, [this]() {
     this->changeMenu(&wifiGeneralMenu);
   });
+
+#ifdef T_DECK
+  diagnosticReportMenu.list = new LinkedList<MenuNode>();
+  this->addNodes(&wifiMenu, "Channel summary", TFT_CYAN, nullptr, WIFI,
+                 [this]() { showChannelSummary(); });
+  this->addNodes(&wifiMenu, "Wi-Fi link details", TFT_CYAN, nullptr, WIFI,
+                 [this]() { showWiFiLinkDetails(); });
+#endif
 
   // Build WiFi sniffer Menu
   wifiSnifferMenu.parentMenu = &wifiMenu; // Main Menu is second menu parent
@@ -1705,9 +2320,11 @@ void MenuFunctions::RunSetup()
     this->changeMenu(&generateSSIDsMenu);
     wifi_scan_obj.RunGenerateSSIDs();
   });
+#ifndef T_DECK
   this->addNodes(&wifiGeneralMenu, "Save/Load Files", TFT_CYAN, NULL, SD_UPDATE, [this]() {
     this->changeMenu(&saveFileMenu);
   });
+#endif
   #ifdef HAS_ST7789
     this->addNodes(&wifiGeneralMenu, text_table1[1], TFT_NAVY, NULL, KEYBOARD_ICO, [this](){
       display_obj.clearScreen(); 
@@ -2005,7 +2622,23 @@ void MenuFunctions::RunSetup()
   });
 
   // Save Files Menu
+#ifdef T_DECK
+  filesMenu.parentMenu = &mainMenu;
+  this->addNodes(&filesMenu, text09, TFT_LIGHTGREY, NULL, 0, [this]() {
+    changeMenu(filesMenu.parentMenu);
+  });
+  this->addNodes(&filesMenu, "Browse SD card", TFT_CYAN, NULL, SD_UPDATE, [this]() {
+    sdBrowserPath = "/";
+    refreshSDBrowser();
+    changeMenu(&sdBrowserMenu);
+  });
+  this->addNodes(&filesMenu, "Save/Load captures", TFT_BLUE, NULL, SD_UPDATE, [this]() {
+    changeMenu(&saveFileMenu);
+  });
+  saveFileMenu.parentMenu = &filesMenu;
+#else
   saveFileMenu.parentMenu = &wifiGeneralMenu;
+#endif
   this->addNodes(&saveFileMenu, text09, TFT_LIGHTGREY, NULL, 0, [this]() {
     this->changeMenu(saveFileMenu.parentMenu);
   });
@@ -2031,6 +2664,11 @@ void MenuFunctions::RunSetup()
   this->addNodes(&bluetoothMenu, text09, TFT_LIGHTGREY, NULL, 0, [this]() {
     this->changeMenu(bluetoothMenu.parentMenu);
   });
+#if defined(T_DECK) && defined(HAS_BT)
+  this->addNodes(&bluetoothMenu, "BLE survey", TFT_CYAN, nullptr, BLUETOOTH,
+                 [this]() { showPassiveBleSurvey(); });
+#endif
+
   this->addNodes(&bluetoothMenu, text_table1[31], TFT_YELLOW, NULL, SNIFFERS, [this]() {
     this->changeMenu(&bluetoothSnifferMenu);
   });
@@ -2199,6 +2837,11 @@ void MenuFunctions::RunSetup()
   this->addNodes(&deviceMenu, text08, TFT_BLUE, NULL, KEYBOARD_ICO, [this]() {
     this->changeMenu(&settingsMenu);
   });
+#ifdef T_DECK
+  this->addNodes(&deviceMenu, "Power options", TFT_ORANGE, NULL, DEVICE, [this]() {
+    changeMenu(&powerMenu);
+  });
+#endif
 
   #ifdef HAS_SD
     if (sd_obj.supported) {
@@ -2293,7 +2936,14 @@ void MenuFunctions::RunSetup()
 
   // GPS Menu
   #ifdef HAS_GPS
+    #if defined(T_DECK) && defined(LILYGO_T_DECK_PLUS)
+    // Keep GPS tools visible even when startup probing failed (for example,
+    // indoors before the receiver begins streaming NMEA).
+    {
+    #else
     if (gps_obj.getGpsModuleStatus()) {
+    #endif
+#ifndef T_DECK
       this->addNodes(&deviceMenu, "GPS Data", TFT_RED, NULL, GPS_MENU, [this]() {
         wifi_scan_obj.currentScanMode = WIFI_SCAN_GPS_DATA;
         this->changeMenu(&gpsInfoMenu);
@@ -2305,30 +2955,158 @@ void MenuFunctions::RunSetup()
         this->changeMenu(&gpsInfoMenu);
         wifi_scan_obj.StartScan(WIFI_SCAN_GPS_NMEA, TFT_ORANGE);
       });
+#endif
 
       // GPS Info Menu
-      gpsInfoMenu.parentMenu = &deviceMenu;
+      gpsInfoMenu.parentMenu =
+#ifdef T_DECK
+        &mainMenu;
+#else
+        &deviceMenu;
+#endif
       this->addNodes(&gpsInfoMenu, text09, TFT_LIGHTGREY, NULL, 0, [this]() {
         wifi_scan_obj.currentScanMode = WIFI_SCAN_OFF;
         wifi_scan_obj.StartScan(WIFI_SCAN_OFF);
         this->changeMenu(gpsInfoMenu.parentMenu);
       }); 
+      this->addNodes(&gpsInfoMenu, "GPS receiver status", TFT_CYAN, NULL, GPS_MENU, [this]() {
+        openDiagnosticReport("GPS receiver status", &gpsInfoMenu);
+        addDiagnosticLine(gps_obj.hasRecentNmeaData() ? "Valid NMEA data received" : "No recent NMEA data; retrying UART");
+        addDiagnosticLine("UART baud: " + String(gps_obj.getGpsBaud()));
+        addDiagnosticLine(gps_obj.getFixStatus() ? "Position fix available" : "Waiting for position fix");
+        addDiagnosticLine("UART1 RX 44  TX 43");
+        changeMenu(&diagnosticReportMenu);
+      });
+#ifdef T_DECK
+      this->addNodes(&gpsInfoMenu, "GPS Data", TFT_RED, NULL, GPS_MENU, [this]() {
+        wifi_scan_obj.currentScanMode = WIFI_SCAN_GPS_DATA;
+        changeMenu(&gpsInfoMenu);
+        wifi_scan_obj.StartScan(WIFI_SCAN_GPS_DATA, TFT_CYAN);
+      });
+      this->addNodes(&gpsInfoMenu, "NMEA Stream", TFT_ORANGE, NULL, GPS_MENU, [this]() {
+        wifi_scan_obj.currentScanMode = WIFI_SCAN_GPS_NMEA;
+        changeMenu(&gpsInfoMenu);
+        wifi_scan_obj.StartScan(WIFI_SCAN_GPS_NMEA, TFT_ORANGE);
+      });
+#endif
     }
   #endif
 
   // Settings menu
   // Device menu
-  settingsMenu.parentMenu = &deviceMenu;
+  settingsMenu.parentMenu = &mainMenu;
   this->addNodes(&settingsMenu, text09, TFT_LIGHTGREY, NULL, 0, [this]() {
     changeMenu(settingsMenu.parentMenu);
   });
+  this->addNodes(&settingsMenu, "Wi-Fi credentials", TFT_CYAN, NULL, JOIN_WIFI, [this]() {
+    #ifdef T_DECK
+      wifi_scan_obj.currentScanMode = LV_JOIN_WIFI;
+      this->addWiFiCredentialsGFX();
+    #endif
+  });
+  this->addNodes(&settingsMenu, "Connect saved Wi-Fi", TFT_GREEN, NULL, JOIN_WIFI, []() {
+    const String savedSsid = settings_obj.loadSetting<String>("WiFiSSID");
+    const String savedPassword = settings_obj.loadSetting<String>("WiFiPassword");
+    if (savedSsid.length() == 0) {
+      Serial.println(F("No saved Wi-Fi network"));
+      return;
+    }
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
+    Serial.println(F("Connecting to saved Wi-Fi"));
+  });
+  this->addNodes(&settingsMenu, "Backlight brightness", TFT_YELLOW, NULL, DEVICE, [this]() {
+    #ifdef T_DECK
+    openSettingChoice("Brightness");
+    #else
+    int brightness = settings_obj.loadSetting<int>("Brightness");
+    brightness = (brightness >= 100) ? 20 : brightness + 20;
+    if (settings_obj.saveSetting<int>("Brightness", brightness)) {
+      #ifdef T_DECK
+        setTDeckBrightness(brightness);
+      #endif
+    }
+    this->displayCurrentMenu(this->menu_start_index);
+    #endif
+  });
+  this->addNodes(&settingsMenu, "Text scale", TFT_YELLOW, NULL, DEVICE, [this]() {
+    #ifdef T_DECK
+    openSettingChoice("TextScale");
+    #else
+    const int scale = settings_obj.loadSetting<int>("TextScale") == 1 ? 2 : 1;
+    settings_obj.saveSetting<int>("TextScale", scale);
+    this->buildButtons(current_menu, this->menu_start_index);
+    this->displayCurrentMenu(this->menu_start_index);
+    #endif
+  });
+  this->addNodes(&settingsMenu, "Tooltips", TFT_CYAN, NULL, DEVICE, [this]() {
+    #ifdef T_DECK
+    openSettingChoice("Tooltips");
+    #else
+    settings_obj.toggleSetting("Tooltips");
+    this->buildButtons(current_menu, this->menu_start_index);
+    this->displayCurrentMenu(this->menu_start_index);
+    #endif
+  });
+#ifdef T_DECK
+  layoutMenu.name = "Menu layout";
+  layoutMenu.parentMenu = &settingsMenu;
+  layoutMenu.list = new LinkedList<MenuNode>();
+  addNodes(&layoutMenu, text09, TFT_LIGHTGREY, nullptr, 0, [this]() { changeMenu(&settingsMenu); });
+  const char *const layoutLabels[] = {"List", "Icons", "Scroll"};
+  for (int i = 0; i < 3; ++i) {
+    addNodes(&layoutMenu, layoutLabels[i], TFT_CYAN, nullptr, 0, [this, i]() {
+      if (!settings_obj.saveSetting<int>("MenuLayout", i))
+        Serial.println(F("Could not save menu layout"));
+      layout = static_cast<Layout>(i);
+      changeMenu(&settingsMenu);
+    });
+  }
+  addNodes(&settingsMenu, "Menu layout", TFT_CYAN, nullptr, 0, [this]() {
+    layoutMenu.selected = static_cast<uint8_t>(layout) + 1;
+    changeMenu(&layoutMenu);
+  });
+#endif
+#ifdef T_DECK
+  networkSetupMenu.name = "Wi-Fi networks";
+  networkSetupMenu.parentMenu = &settingsMenu;
+  networkSetupMenu.list = new LinkedList<MenuNode>();
+  wifiSetupMenu.name = "Wi-Fi setup";
+  wifiSetupMenu.parentMenu = &mainMenu;
+  wifiSetupMenu.list = new LinkedList<MenuNode>();
+  addNodes(&wifiSetupMenu, "Scan for Wi-Fi networks", TFT_CYAN, nullptr, WIFI, [this]() {
+    networkSetupMenu.parentMenu = &wifiSetupMenu;
+    findWiFiNetworks();
+  });
+  addNodes(&wifiSetupMenu, "Enter network manually", TFT_CYAN, nullptr, JOIN_WIFI, [this]() {
+    changeMenu(&settingsMenu);
+    addWiFiCredentialsGFX();
+  });
+  addNodes(&wifiSetupMenu, "More settings", TFT_YELLOW, nullptr, 0, [this]() {
+    changeMenu(&settingsMenu);
+  });
+  addNodes(&wifiSetupMenu, "Skip Wi-Fi setup", TFT_LIGHTGREY, nullptr, 0, [this]() {
+    settings_obj.saveSetting<bool>("WiFiSetupComplete", true);
+    changeMenu(&mainMenu);
+  });
+  addNodes(&settingsMenu, "Find Wi-Fi networks", TFT_CYAN, nullptr, WIFI,
+           [this]() { findWiFiNetworks(); });
+#endif
+  int settingsMenuIndex = settingsMenu.list->size();
   for (int i = 0; i < settings_obj.getNumberSettings(); i++) {
-    if (this->callSetting(settings_obj.setting_index_to_name(i)) == "bool")
-      this->addNodes(&settingsMenu, settings_obj.setting_index_to_name(i), TFT_LIGHTGREY, NULL, 0, [this, i]() {
+    const String settingName = settings_obj.setting_index_to_name(i);
+    if (settingName != "Tooltips" && this->callSetting(settingName) == "bool") {
+      const int menuIndex = settingsMenuIndex++;
+      this->addNodes(&settingsMenu, settings_obj.setting_index_to_name(i), TFT_LIGHTGREY, NULL, 0, [this, i, menuIndex]() {
+      #ifdef T_DECK
+      openSettingChoice(settings_obj.setting_index_to_name(i));
+      #else
       settings_obj.toggleSetting(settings_obj.setting_index_to_name(i));
       this->changeMenu(&specSettingMenu);
-      this->displaySetting(settings_obj.setting_index_to_name(i), &settingsMenu, i + 1);
-    }, settings_obj.loadSetting<bool>(settings_obj.setting_index_to_name(i)));
+      this->displaySetting(settings_obj.setting_index_to_name(i), &settingsMenu, menuIndex);
+      #endif
+      }, settings_obj.loadSetting<bool>(settings_obj.setting_index_to_name(i)));
+    }
   }
 
   // Specific setting menu
@@ -2343,8 +3121,13 @@ void MenuFunctions::RunSetup()
     wifi_scan_obj.currentScanMode = WIFI_SCAN_OFF;
     this->changeMenu(whichUpdateMenu.parentMenu);
   });
+  addNodes(&whichUpdateMenu, "Update from GitHub fork", TFT_CYAN, NULL, UPDATE, [this]() {
+    wifi_scan_obj.currentScanMode = OTA_UPDATE;
+    this->changeMenu(&failedUpdateMenu);
+    sd_obj.runRepoUpdate();
+  });
   #ifdef HAS_SD
-    if (sd_obj.supported) addNodes(&whichUpdateMenu, text_table1[40], TFT_MAGENTA, NULL, SD_UPDATE, [this]() {
+    addNodes(&whichUpdateMenu, "Install /update.bin", TFT_MAGENTA, NULL, SD_UPDATE, [this]() {
       wifi_scan_obj.currentScanMode = OTA_UPDATE;
       this->changeMenu(&confirmMenu);
     });
@@ -2354,7 +3137,7 @@ void MenuFunctions::RunSetup()
     this->addNodes(&confirmMenu, text09, TFT_LIGHTGREY, NULL, 0, [this]() {
       this->changeMenu(confirmMenu.parentMenu);
     });
-    this->addNodes(&confirmMenu, text14, TFT_ORANGE, NULL, UPDATE, [this]() {
+    this->addNodes(&confirmMenu, "Install now", TFT_ORANGE, NULL, UPDATE, [this]() {
       wifi_scan_obj.currentScanMode = OTA_UPDATE;
       this->changeMenu(&failedUpdateMenu);
       sd_obj.runUpdate();
@@ -2385,6 +3168,26 @@ void MenuFunctions::RunSetup()
     });
   // Set the current menu to the mainMenu
   this->changeMenu(&mainMenu);
+#ifdef T_DECK
+  if (!settings_obj.loadSetting<bool>("MenuLayoutListDefaulted")) {
+    // Existing installs received Icons as the earlier default. Apply List
+    // only to an unfinished first-run setup, then mark this migration so a
+    // later explicit layout choice is never overwritten on reboot.
+    bool migrationSaved = true;
+    if (!settings_obj.loadSetting<bool>("WiFiSetupComplete"))
+      migrationSaved = settings_obj.saveSetting<int>("MenuLayout", 0);
+    if (migrationSaved)
+      settings_obj.saveSetting<bool>("MenuLayoutListDefaulted", true);
+    if (!settings_obj.loadSetting<bool>("WiFiSetupComplete"))
+      layout = Layout::List;
+  }
+  if (!settings_obj.loadSetting<bool>("WiFiSetupComplete")) {
+    firstRunWizardActive = true;
+    firstRunWizardStep = 0;
+    firstRunWizardDrawn = false;
+    this->changeMenu(&wifiSetupMenu);
+  }
+#endif
 
   this->initTime = millis();
 }
@@ -2573,14 +3376,23 @@ void MenuFunctions::RunSetup()
 // Function to change menu
 void MenuFunctions::changeMenu(Menu * menu)
 {
+#ifndef T_DECK
   display_obj.initScrollValues();
   display_obj.setupScrollArea(TOP_FIXED_AREA, button_FIXED_AREA);
-  display_obj.tft.init();
+#endif
   current_menu = menu;
 
+#ifdef T_DECK
+  if (firstRunWizardActive && menu == &wifiSetupMenu) {
+    drawFirstRunWizard();
+    return;
+  }
+  touchEntry = -1;
+  drawDeckMenu();
+#else
   buildButtons(menu);
-
   displayCurrentMenu();
+#endif
 }
 
 // Function to show all MenuNodes in a Menu
@@ -2612,6 +3424,9 @@ void MenuFunctions::buildButtons(Menu * menu, int starting_index, String button_
   if (menu->list != NULL)
   {
     this->menu_start_index = starting_index;
+#ifdef T_DECK
+    return;
+#endif
     for (uint8_t i = 0; i < menu->list->size(); i++)
     {
       TFT_eSPI_Button new_button;
@@ -2638,6 +3453,10 @@ void MenuFunctions::buildButtons(Menu * menu, int starting_index, String button_
 
 void MenuFunctions::displayCurrentMenu(uint8_t start_index)
 {
+#ifdef T_DECK
+  drawDeckMenu();
+  return;
+#endif
   //Serial.println(F("Displaying current menu..."));
   display_obj.clearScreen();
   display_obj.updateBanner(current_menu->name);

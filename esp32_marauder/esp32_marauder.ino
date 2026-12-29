@@ -10,6 +10,29 @@ https://www.online-utility.org/image/convert/to/XBM
 #include "TouchDrvGT911.hpp"
 
 TouchDrvGT911 touch;
+#ifdef T_DECK
+  bool tdeck_touch_available = false;
+  static int tdeck_brightness = 100;
+
+  void setTDeckBacklight(int percent) {
+    digitalWrite(TFT_BL, LOW);
+    delay(3);
+    if (percent == 0) return;
+
+    const int level = (constrain(percent, 1, 100) * 16 + 99) / 100;
+    digitalWrite(TFT_BL, HIGH);
+    delayMicroseconds(30);
+    for (int step = level; step < 16; ++step) {
+      digitalWrite(TFT_BL, LOW);
+      digitalWrite(TFT_BL, HIGH);
+    }
+  }
+
+  void setTDeckBrightness(int percent) {
+    tdeck_brightness = constrain(percent, 20, 100);
+    setTDeckBacklight(tdeck_brightness);
+  }
+#endif
 
 
 #ifndef HAS_SCREEN
@@ -74,10 +97,10 @@ TouchDrvGT911 touch;
 //    void IRAM_ATTR ISR_right();
 
     bool trackball_interrupted = false;
-    int8_t trackball_up_count = 0;
-    int8_t trackball_down_count = 0;
-    int8_t trackball_left_count = 0;
-    int8_t trackball_right_count = 0;
+    int trackball_up_count = 0;
+    int trackball_down_count = 0;
+    int trackball_left_count = 0;
+    int trackball_right_count = 0;
     void IRAM_ATTR ISR_up()   { trackball_interrupted = true; trackball_up_count = 1;   }
     void IRAM_ATTR ISR_down() { trackball_interrupted = true; trackball_down_count = 1; }
     void IRAM_ATTR ISR_left() { trackball_interrupted = true; trackball_left_count = 1; }
@@ -129,6 +152,17 @@ CommandLine cli_obj;
 #ifdef HAS_SCREEN
   Display display_obj;
   MenuFunctions menu_function_obj;
+  #ifdef T_DECK
+  static void showTDeckBootStatus(const String &message) {
+    // Keep all logo artwork clear; reserve only the final text row for progress.
+    display_obj.tft.fillRect(0, 222, 320, 18, TFT_BLACK);
+    display_obj.tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    display_obj.tft.drawCentreString(message, 160, 225, 1);
+  }
+  #define BOOT_STATUS(message) showTDeckBootStatus(message)
+  #else
+  #define BOOT_STATUS(message) display_obj.tft.println(message)
+  #endif
 #endif
 
 #ifdef HAS_SD
@@ -164,7 +198,9 @@ void backlightOn() {
       digitalWrite(TFT_BL, LOW);
     #endif
   
-    #ifndef MARAUDER_MINI
+    #ifdef T_DECK
+      setTDeckBacklight(tdeck_brightness);
+    #elif !defined(MARAUDER_MINI)
       digitalWrite(TFT_BL, HIGH);
     #endif
   #endif
@@ -200,6 +236,7 @@ void setup()
   
   // Preset SPI CS pins to avoid bus conflicts
   #ifdef HAS_SCREEN
+    pinMode(TFT_CS, OUTPUT);
     digitalWrite(TFT_CS, HIGH);
   #endif
   
@@ -214,15 +251,33 @@ void setup()
   #endif
 
   Serial.begin(115200);
+  Serial.printf("ESP reset reason: %d\n", static_cast<int>(esp_reset_reason()));
 
   Serial.println("ESP-IDF version is: " + String(esp_get_idf_version()));
+
+  #ifdef T_DECK
+    // Enable the board peripheral rail before initializing the LCD and touch controller.
+    pinMode(BOARD_POWERON, OUTPUT);
+    digitalWrite(BOARD_POWERON, HIGH);
+    pinMode(RADIO_CS_PIN, OUTPUT);
+    digitalWrite(RADIO_CS_PIN, HIGH);
+    delay(20);
+  #endif
 
   #ifdef HAS_SCREEN
     display_obj.RunSetup();
     display_obj.tft.setTextColor(TFT_WHITE, TFT_BLACK);
   #endif
 
-  backlightOff();
+  #ifdef T_DECK
+    display_obj.tft.fillScreen(TFT_BLACK);
+    display_obj.drawTDeckSplashLogo();
+    showTDeckBootStatus("Starting T-Deck Plus...");
+    backlightOn();
+    Serial.println(F("T-Deck LCD initialized"));
+  #else
+    backlightOff();
+  #endif
 
   // Draw the title screen
   /*
@@ -238,31 +293,20 @@ void setup()
   #ifdef T_DECK
     pinMode(BOARD_TOUCH_INT, INPUT);
 
-    //! The board peripheral power control pin needs to be set to HIGH when using the peripheral
-    pinMode(BOARD_POWERON, OUTPUT);
-    digitalWrite(BOARD_POWERON, HIGH);
-
     Wire.begin(BOARD_I2C_SDA, BOARD_I2C_SCL);
 
 
     touch.setPins(-1, BOARD_TOUCH_INT);
-    if (!touch.begin(Wire, GT911_SLAVE_ADDRESS_L)) {
-        while (1) {
-            Serial.println("Failed to find GT911 - check your wiring!");
-            delay(1000);
-        }
+    tdeck_touch_available = touch.begin(Wire, GT911_SLAVE_ADDRESS_L)
+                            || touch.begin(Wire, GT911_SLAVE_ADDRESS_H);
+    if (tdeck_touch_available) {
+      touch.setMaxCoordinates(320, 240);
+      touch.setSwapXY(true);
+      touch.setMirrorXY(false, true);
+      Serial.println(F("GT911 touchscreen initialized"));
+    } else {
+      Serial.println(F("GT911 unavailable. Continuing with keyboard and trackball"));
     }
-
-    Serial.println("Init GT911 Sensor success!");
-
-    // Set touch max xy
-    touch.setMaxCoordinates(320, 240);
-
-    // Set swap xy
-    touch.setSwapXY(true);
-
-    // Set mirror xy
-    touch.setMirrorXY(false, true);
 
     // Setup trackball interrupt handlers
     Serial.println("Configuring trackball interrupts");
@@ -271,16 +315,18 @@ void setup()
     pinMode(D_BTN, INPUT_PULLUP);
     attachInterrupt(D_BTN, ISR_down, FALLING);
     pinMode(L_BTN, INPUT_PULLUP);
-    attachInterrupt(L_BTN, ISR_left, FALLING);
+    attachInterrupt(L_BTN, ISR_right, FALLING);
     pinMode(R_BTN, INPUT_PULLUP);
-    attachInterrupt(R_BTN, ISR_right, FALLING);
+    attachInterrupt(R_BTN, ISR_left, FALLING);
   #endif
   
   #ifdef HAS_SCREEN
     Serial.println("WIDTH, HEIGHT: " + String(TFT_WIDTH) + ", " + String(TFT_HEIGHT));
-    display_obj.tft.drawCentreString("ESP32 Marauder", 320/2, 240 * 0.33, 1);
-    display_obj.tft.drawCentreString("JustCallMeKoko", 320/2, 240 * 0.5, 1);
-    display_obj.tft.drawCentreString(display_obj.version_number, 320/2, 240 * 0.66, 1);
+    #ifndef T_DECK
+      display_obj.tft.drawCentreString("ESP32 Marauder", 320/2, 240 * 0.33, 1);
+      display_obj.tft.drawCentreString("JustCallMeKoko", 320/2, 240 * 0.5, 1);
+      display_obj.tft.drawCentreString(display_obj.version_number, 320/2, 240 * 0.66, 1);
+    #endif
   #endif
 
 
@@ -289,8 +335,8 @@ void setup()
   #ifdef HAS_SCREEN
     //delay(2000);
 
-    // Do some stealth mode stuff
-    #ifdef HAS_BUTTONS
+    // The launcher and firmware share the T-Deck center button.
+    #if defined(HAS_BUTTONS) && !defined(T_DECK)
       if (c_btn.justPressed()) {
         display_obj.headless_mode = true;
 
@@ -308,12 +354,21 @@ void setup()
   
     //delay(2000);
   
-    display_obj.tft.println("Marauder " + display_obj.version_number + "\n");
+    BOOT_STATUS("Marauder " + display_obj.version_number);
   
-    display_obj.tft.println(text_table0[1]);
+    BOOT_STATUS(text_table0[1]);
   #endif
 
   settings_obj.begin();
+
+  #ifdef T_DECK
+    const int savedBrightness = settings_obj.loadSetting<int>("Brightness");
+    const int usableBrightness = constrain(savedBrightness, 20, 100);
+    if (usableBrightness != savedBrightness)
+      settings_obj.saveSetting<int>("Brightness", usableBrightness);
+    if (!display_obj.headless_mode)
+      setTDeckBrightness(usableBrightness);
+  #endif
 
   #ifdef HAS_SCREEN
     display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
@@ -323,7 +378,7 @@ void setup()
 
   wifi_scan_obj.RunSetup();
   #ifdef HAS_SCREEN
-    display_obj.tft.println(F(text_table0[2]));
+    BOOT_STATUS(F(text_table0[2]));
   #endif
 
   buffer_obj = Buffer();
@@ -332,7 +387,7 @@ void setup()
     if(sd_obj.initSD()) {
       #ifdef HAS_SCREEN
         display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
-        display_obj.tft.println(F(text_table0[3]));
+        BOOT_STATUS(F(text_table0[3]));
         display_obj.tft.drawXBitmap(320/2 - 36,
                       240*.85,
                       menu_icons[STATUS_SD],
@@ -348,7 +403,7 @@ void setup()
       Serial.println(F("SD Card NOT Supported"));
       #ifdef HAS_SCREEN
         display_obj.tft.setTextColor(TFT_RED, TFT_BLACK);
-        display_obj.tft.println(F(text_table0[4]));
+        BOOT_STATUS(F(text_table0[4]));
         display_obj.tft.drawXBitmap(320/2 - 36,
                       240*.85,
                       menu_icons[STATUS_SD],
@@ -372,7 +427,7 @@ void setup()
   #endif
   
   #ifdef HAS_SCREEN
-    display_obj.tft.println(F(text_table0[5]));
+    BOOT_STATUS(F(text_table0[5]));
   #endif
 
 //  #ifdef HAS_SCREEN
@@ -382,7 +437,7 @@ void setup()
   #ifdef HAS_BATTERY
     battery_obj.battery_level = battery_obj.getBatteryLevel();
     display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
-    display_obj.tft.println("Battery level: " + String(battery_obj.battery_level));
+    BOOT_STATUS("Battery level: " + String(battery_obj.battery_level));
     display_obj.tft.setTextColor(TFT_CYAN, TFT_BLACK);
   #endif
 
@@ -420,7 +475,7 @@ void setup()
 
   #ifdef HAS_GPS
     Serial.println(F("Initializing GPS"));
-    display_obj.tft.println("Initializing GPS");
+    BOOT_STATUS("Initializing GPS");
     gps_obj.begin();
     
     #ifdef HAS_SCREEN
@@ -435,7 +490,7 @@ void setup()
                     TFT_GREEN);
         //display_obj.tft.drawString("GPS", 0, 0, 1);
         display_obj.tft.drawCentreString("GPS", 320/2 + 28, 240 * 0.90, 1);
-        display_obj.tft.println("GPS Module connected");
+        BOOT_STATUS("GPS Module connected");
         display_obj.tft.setTextColor(TFT_CYAN, TFT_BLACK);
       }
       else {
@@ -449,14 +504,14 @@ void setup()
                     TFT_RED);
         //display_obj.tft.drawString("GPS", 0, 0, 1);
         display_obj.tft.drawCentreString("GPS", 320/2 + 28, 240 * 0.90, 1);
-        display_obj.tft.println("GPS Module failed to connect");
+        BOOT_STATUS("GPS Module failed to connect");
         display_obj.tft.setTextColor(TFT_CYAN, TFT_BLACK);
       }
     #endif
   #endif
 
   #ifdef HAS_SCREEN
-    display_obj.tft.println(F(text_table0[8]));
+    BOOT_STATUS(F(text_table0[8]));
   
     display_obj.tft.setTextColor(TFT_WHITE, TFT_BLACK);
   

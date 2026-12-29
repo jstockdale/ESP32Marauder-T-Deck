@@ -44,6 +44,8 @@ class GpsInterface {
     bool getFixStatus();
     String getFixStatusAsString();
     bool getGpsModuleStatus();
+    bool hasRecentNmeaData();
+    uint32_t getGpsBaud();
     String getLat();
     String getLon();
     float getAlt();
@@ -98,6 +100,10 @@ class GpsInterface {
     String datetime = "";
     
     bool gps_enabled = false;
+    bool gps_seen_nmea = false;
+    uint32_t gps_last_nmea_ms = 0;
+    uint32_t gps_retry_at_ms = 0;
+    uint32_t gps_baud = 9600;
     bool good_fix = false;
     char nav_system='\0';
     uint8_t num_sats = 0;

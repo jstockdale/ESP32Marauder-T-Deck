@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 320 240">
+  <rect width="320" height="240" fill="#050907"/>
+  <g opacity=".18" stroke="#34533d" stroke-width=".5">
+    <path d="M0 40H320M0 220H320M8 40V220M312 40V220"/>
+    <path d="M16 45v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3m8-3v3"/>
+  </g>
+  <!-- Persistent notification bar -->
+  <rect width="320" height="16" fill="#293b2d"/>
+  <text x="8" y="10.5" font-family="monospace" font-size="7" fill="#e8eee8">CH: 1</text>
+  <text x="72" y="10.5" font-family="monospace" font-size="7" fill="#e8eee8">RAM: 214KB</text>
+  <path d="M229 4h9v8h-9zM231 6h5M231 8h5M231 10h5" fill="none" stroke="#79d18a" stroke-width=".8"/>
+  <text x="246" y="10.5" font-family="monospace" font-size="7" fill="#e8eee8">SD READY</text>
+  <rect y="16" width="320" height="24" fill="#080d0a"/>
+  <text x="8" y="31" font-family="monospace" font-size="11" font-weight="bold" fill="#d9e1d8">FIELD CONSOLE</text>
+  <text x="226" y="30" font-family="monospace" font-size="6" fill="#6c8870">T-DECK / PLUS</text>
+  <path d="M8 38H312" stroke="#314638" stroke-width=".7"/>
+  <g font-family="monospace">
+    <g transform="translate(6 46)">
+      <rect width="146" height="52" rx="2" fill="#132019" stroke="#dcad42" stroke-width="1.4"/>
+      <path d="M8 8h12" stroke="#dcad42" stroke-width="2"/>
+      <text x="8" y="20" font-size="7" fill="#dbb956">01 / MODULE</text>
+      <text x="8" y="39" font-size="15" font-weight="bold" fill="#e7eee5">Wi-Fi</text>
+      <text x="135" y="45" font-size="7" fill="#6c8870" text-anchor="end">SCAN / TOOLS</text>
+    </g>
+    <g transform="translate(168 46)">
+      <rect width="146" height="52" rx="2" fill="#080d0a" stroke="#294033"/>
+      <path d="M8 8h12" stroke="#57c8a2" stroke-width="2"/>
+      <text x="8" y="20" font-size="7" fill="#57c8a2">02 / SYSTEM</text>
+      <text x="8" y="39" font-size="15" font-weight="bold" fill="#d9e1d8">Bluetooth</text>
+      <text x="135" y="45" font-size="7" fill="#6c8870" text-anchor="end">OBSERVE / ACT</text>
+    </g>
+    <g transform="translate(6 106)">
+      <rect width="146" height="52" rx="2" fill="#080d0a" stroke="#294033"/>
+      <path d="M8 8h12" stroke="#63a9dc" stroke-width="2"/>
+      <text x="8" y="20" font-size="7" fill="#63a9dc">03 / MODULE</text>
+      <text x="8" y="39" font-size="15" font-weight="bold" fill="#d9e1d8">Device</text>
+      <text x="135" y="45" font-size="7" fill="#6c8870" text-anchor="end">INFO / UPDATE</text>
+    </g>
+    <g transform="translate(168 106)">
+      <rect width="146" height="52" rx="2" fill="#080d0a" stroke="#294033"/>
+      <path d="M8 8h12" stroke="#dcad42" stroke-width="2"/>
+      <text x="8" y="20" font-size="7" fill="#dcad42">04 / SYSTEM</text>
+      <text x="8" y="39" font-size="15" font-weight="bold" fill="#d9e1d8">Settings</text>
+      <text x="135" y="45" font-size="7" fill="#6c8870" text-anchor="end">PREFERENCES</text>
+    </g>
+    <g transform="translate(6 166)">
+      <rect width="146" height="52" rx="2" fill="#080d0a" stroke="#294033"/>
+      <path d="M8 8h12" stroke="#a389d8" stroke-width="2"/>
+      <text x="8" y="20" font-size="7" fill="#a389d8">05 / MODE</text>
+      <text x="8" y="39" font-size="15" font-weight="bold" fill="#d9e1d8">Headless</text>
+      <text x="135" y="45" font-size="7" fill="#6c8870" text-anchor="end">SERIAL SESSION</text>
+    </g>
+    <g transform="translate(168 166)">
+      <rect width="146" height="52" rx="2" fill="#080d0a" stroke="#294033"/>
+      <path d="M8 8h12" stroke="#d98172" stroke-width="2"/>
+      <text x="8" y="20" font-size="7" fill="#d98172">06 / SYSTEM</text>
+      <text x="8" y="39" font-size="15" font-weight="bold" fill="#d9e1d8">Reboot</text>
+      <text x="135" y="45" font-size="7" fill="#6c8870" text-anchor="end">RESTART DEVICE</text>
+    </g>
+  </g>
+  <rect y="220" width="320" height="20" fill="#080d0a"/>
+  <path d="M8 220H312" stroke="#314638" stroke-width=".8"/>
+  <text x="10" y="233" font-family="monospace" font-size="8" fill="#b6c3b8">W/S+J/L/BALL: NAV</text>
+  <text x="168" y="233" font-family="monospace" font-size="8" fill="#b6c3b8">D: OPEN</text>
+  <text x="250" y="233" font-family="monospace" font-size="8" fill="#b6c3b8">A: BACK</text>
+</svg>

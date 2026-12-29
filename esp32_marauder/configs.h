@@ -19,10 +19,12 @@
   //#define MARAUDER_DEV_BOARD_PRO
   //#define XIAO_ESP32_S3
   //#define MARAUDER_REV_FEATHER
+  #define LILYGO_T_DECK_PLUS
+  // Keep the existing T-Deck pin and peripheral profile for the Plus variant.
   #define LILYGO_T_DECK
   //// END BOARD TARGETS
 
-  #define MARAUDER_VERSION "v1.1.0"
+  #define MARAUDER_VERSION "v1.2.5"
 
   //// HARDWARE NAMES
   #ifdef MARAUDER_M5STICKC
@@ -47,8 +49,8 @@
     #define HARDWARE_NAME "Flipper Zero Dev Board Pro"
   #elif defined(XIAO_ESP32_S3)
     #define HARDWARE_NAME "XIAO ESP32 S3"
-  #elif defined(LILYGO_T_DECK)
-    #define HARDWARE_NAME "LILYGO T-Deck (Plus)"
+  #elif defined(LILYGO_T_DECK_PLUS)
+    #define HARDWARE_NAME "LILYGO T-Deck Plus"
   #else
     #define HARDWARE_NAME "ESP32"
   #endif
@@ -221,7 +223,9 @@
     #define HAS_SD
     #define USE_SD
     //#define HAS_TEMP_SENSOR
-    #define HAS_GPS
+    #ifdef LILYGO_T_DECK_PLUS
+      #define HAS_GPS
+    #endif
   #endif
   //// END BOARD FEATURES
 
@@ -404,7 +408,7 @@
       //#define MENU_FONT &FreeMonoBold9pt7b
       //#define MENU_FONT &FreeSans9pt7b
       //#define MENU_FONT &FreeSansBold9pt7b
-      #define BUTTON_SCREEN_LIMIT 6
+      #define BUTTON_SCREEN_LIMIT 12
       #define BUTTON_ARRAY_LEN 100
       #define STATUS_BAR_WIDTH (TFT_HEIGHT/16)
       #define LVGL_TICK_PERIOD 6
@@ -460,7 +464,7 @@
       //#define MENU_FONT &FreeMonoBold9pt7b
       //#define MENU_FONT &FreeSans9pt7b
       //#define MENU_FONT &FreeSansBold9pt7b
-      #define BUTTON_SCREEN_LIMIT 12
+      #define BUTTON_SCREEN_LIMIT 6
       #define BUTTON_ARRAY_LEN 12
       #define STATUS_BAR_WIDTH 16
       #define LVGL_TICK_PERIOD 6
@@ -773,7 +777,7 @@
       //#define MENU_FONT &FreeMonoBold9pt7b
       //#define MENU_FONT &FreeSans9pt7b
       //#define MENU_FONT &FreeSansBold9pt7b
-      #define BUTTON_SCREEN_LIMIT 12
+      #define BUTTON_SCREEN_LIMIT 6
       #define BUTTON_ARRAY_LEN 12
       #define STATUS_BAR_WIDTH 16
       #define LVGL_TICK_PERIOD 6

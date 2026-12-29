@@ -150,6 +150,9 @@ class Display
     void initScrollValues(bool tte = false);
     void jpegInfo();
     void jpegRender(int xpos, int ypos);
+    #ifdef T_DECK
+      void drawTDeckSplashLogo();
+    #endif
     void listDir(fs::FS &fs, const char * dirname, uint8_t levels);
     void listFiles();
     void main(uint8_t scan_mode);

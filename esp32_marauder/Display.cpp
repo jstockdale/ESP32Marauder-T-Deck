@@ -1,5 +1,8 @@
 #include "Display.h"
 #include "lang_var.h"
+#ifdef T_DECK
+#include "TDeckSplashLogo.h"
+#endif
 
 #ifdef HAS_SCREEN
 
@@ -100,6 +103,16 @@ void Display::tftDrawGreenOnOffButton() {
 
 void Display::tftDrawGraphObjects(byte x_scale)
 {
+  #ifdef T_DECK
+  tft.fillRect(0, STATUS_BAR_WIDTH, SCREEN_WIDTH, SCREEN_HEIGHT - STATUS_BAR_WIDTH, 0x0862);
+  tft.drawFastVLine(10, STATUS_BAR_WIDTH + 5, SCREEN_HEIGHT - STATUS_BAR_WIDTH - 10, 0x8C71);
+  tft.drawFastHLine(10, HEIGHT_1 - 1, 310, 0x8C71);
+  tft.setTextColor(0xC629, 0x0862);
+  tft.setTextSize(1);
+  tft.setCursor(3, STATUS_BAR_WIDTH + 6); tft.print("+");
+  tft.setCursor(3, SCREEN_HEIGHT - 12); tft.print("0");
+  return;
+  #endif
   //draw the graph objects
   tft.fillRect(11, 5, x_scale+1, 120, TFT_BLACK); // positive start point
   tft.fillRect(11, 121, x_scale+1, 119, TFT_BLACK); // negative start point
@@ -113,6 +126,14 @@ void Display::tftDrawGraphObjects(byte x_scale)
 
 void Display::tftDrawEapolColorKey()
 {
+#ifdef T_DECK
+  tft.fillRoundRect(5, 18, 104, 18, 3, 0x18E4);
+  tft.fillRect(10, 23, 8, 7, TFT_CYAN);
+  tft.setTextColor(TFT_WHITE, 0x18E4);
+  tft.setTextSize(1);
+  tft.setCursor(21, 22); tft.print("EAPOL");
+  return;
+#endif
   //Display color key
   tft.setTextSize(1); tft.setTextColor(TFT_WHITE);
   tft.fillRect(14, 0, 15, 8, TFT_CYAN); tft.setCursor(30, 0); tft.print(" - EAPOL"); 
@@ -120,6 +141,14 @@ void Display::tftDrawEapolColorKey()
 
 void Display::tftDrawColorKey()
 {
+  #ifdef T_DECK
+  tft.setTextSize(1); tft.setTextColor(TFT_WHITE, 0x18E4);
+  tft.fillRoundRect(5, 18, 104, 36, 3, 0x18E4);
+  tft.fillRect(10, 23, 8, 7, TFT_GREEN); tft.setCursor(21, 22); tft.print("Beacon");
+  tft.fillRect(10, 33, 8, 7, TFT_RED); tft.setCursor(21, 32); tft.print("Deauth");
+  tft.fillRect(10, 43, 8, 7, TFT_BLUE); tft.setCursor(21, 42); tft.print("Probe");
+  return;
+  #endif
   //Display color key
   tft.setTextSize(1); tft.setTextColor(TFT_WHITE);
   tft.fillRect(14, 0, 15, 8, TFT_GREEN); tft.setCursor(30, 0); tft.print(" - Beacons"); 
@@ -129,26 +158,56 @@ void Display::tftDrawColorKey()
 
 void Display::tftDrawXScaleButtons(byte x_scale)
 {
+#ifdef T_DECK
+  tft.setTextColor(TFT_WHITE, 0x0862);
+  tft.setTextSize(1);
+  tft.drawString("X:" + String(x_scale), 110, 22, 1);
+#else
   tft.drawFastVLine(234, 0, 20, TFT_WHITE);
   tft.setCursor(208, 21); tft.setTextColor(TFT_WHITE); tft.setTextSize(1); tft.print("X Scale:"); tft.print(x_scale);
+#endif
 
   key[0].initButton(&tft, // x - box
                         220,
+                        #ifdef T_DECK
+                        28, // x, y, w, h, outline, fill, text
+#else
                         10, // x, y, w, h, outline, fill, text
+#endif
                         20,
                         20,
+                        #ifdef T_DECK
+                        0x8C71, // Outline
+#else
                         TFT_BLACK, // Outline
+#endif
+                        #ifdef T_DECK
+                        0xC629, // Fill
+#else
                         TFT_CYAN, // Fill
+#endif
                         TFT_BLACK, // Text
                         "-",
                         2);
   key[1].initButton(&tft, // x + box
                         249,
+                        #ifdef T_DECK
+                        28, // x, y, w, h, outline, fill, text
+#else
                         10, // x, y, w, h, outline, fill, text
+#endif
                         20,
                         20,
+                        #ifdef T_DECK
+                        0x8C71, // Outline
+#else
                         TFT_BLACK, // Outline
+#endif
+                        #ifdef T_DECK
+                        0xC629, // Fill
+#else
                         TFT_CYAN, // Fill
+#endif
                         TFT_BLACK, // Text
                         "+",
                         2);
@@ -162,12 +221,21 @@ void Display::tftDrawXScaleButtons(byte x_scale)
 
 void Display::tftDrawYScaleButtons(byte y_scale)
 {
+#ifndef T_DECK
   tft.drawFastVLine(290, 0, 20, TFT_WHITE);
   tft.setCursor(265, 21); tft.setTextColor(TFT_WHITE); tft.setTextSize(1); tft.print("Y Scale:"); tft.print(y_scale);
+#else
+  tft.setTextColor(TFT_WHITE, 0x0862); tft.setTextSize(1);
+  tft.drawString("Y:" + String(y_scale), 265, 22, 1);
+#endif
 
   key[2].initButton(&tft, // y - box
                         276,
+                        #ifdef T_DECK
+                        28, // x, y, w, h, outline, fill, text
+#else
                         10, // x, y, w, h, outline, fill, text
+#endif
                         20,
                         20,
                         TFT_BLACK, // Outline
@@ -177,7 +245,11 @@ void Display::tftDrawYScaleButtons(byte y_scale)
                         2);
   key[3].initButton(&tft, // y + box
                         305,
+                        #ifdef T_DECK
+                        28, // x, y, w, h, outline, fill, text
+#else
                         10, // x, y, w, h, outline, fill, text
+#endif
                         20,
                         20,
                         TFT_BLACK, // Outline
@@ -195,26 +267,55 @@ void Display::tftDrawYScaleButtons(byte y_scale)
 
 void Display::tftDrawChannelScaleButtons(int set_channel)
 {
+#ifndef T_DECK
   tft.drawFastVLine(178, 0, 20, TFT_WHITE);
   tft.setCursor(145, 21); tft.setTextColor(TFT_WHITE); tft.setTextSize(1); tft.print(text10); tft.print(set_channel);
+#else
+  tft.setTextColor(TFT_WHITE, 0x0862); tft.setTextSize(1);
+  tft.drawString("CH:" + String(set_channel), 205, 22, 1);
+#endif
 
   key[4].initButton(&tft, // channel - box
                         164,
+                        #ifdef T_DECK
+                        28, // x, y, w, h, outline, fill, text
+#else
                         10, // x, y, w, h, outline, fill, text
+#endif
                         20,
                         20,
+                        #ifdef T_DECK
+                        0x8C71, // Outline
+#else
                         TFT_BLACK, // Outline
+#endif
+                        #ifdef T_DECK
+                        0x4D74, // Fill
+#else
                         TFT_BLUE, // Fill
+#endif
                         TFT_BLACK, // Text
                         "-",
                         2);
   key[5].initButton(&tft, // channel + box
                         193,
+                        #ifdef T_DECK
+                        28, // x, y, w, h, outline, fill, text
+#else
                         10, // x, y, w, h, outline, fill, text
+#endif
                         20,
                         20,
+                        #ifdef T_DECK
+                        0x8C71, // Outline
+#else
                         TFT_BLACK, // Outline
+#endif
+                        #ifdef T_DECK
+                        0x4D74, // Fill
+#else
                         TFT_BLUE, // Fill
+#endif
                         TFT_BLACK, // Text
                         "+",
                         2);
@@ -233,7 +334,11 @@ void Display::tftDrawExitScaleButtons()
 
   key[6].initButton(&tft, // Exit box
                         137,
+                        #ifdef T_DECK
+                        28, // x, y, w, h, outline, fill, text
+#else
                         10, // x, y, w, h, outline, fill, text
+#endif
                         20,
                         20,
                         TFT_ORANGE, // Outline
@@ -264,6 +369,13 @@ void Display::twoPartDisplay(String center_text)
 
 void Display::touchToExit()
 {
+#ifdef T_DECK
+  tft.fillRoundRect(220, 20, 92, 24, 4, 0x18E4);
+  tft.drawRoundRect(220, 20, 92, 24, 4, 0xC629);
+  tft.setTextColor(TFT_WHITE, 0x18E4);
+  tft.drawCentreString("BACK", 266, 27, 2);
+  return;
+#endif
   tft.setTextColor(TFT_BLACK, TFT_LIGHTGREY);
   tft.fillRect(0,32,WIDTH_1,16, TFT_LIGHTGREY);
   tft.drawCentreString(text11,160,32,2);
@@ -303,8 +415,15 @@ void Display::displayBuffer(bool do_clear)
           printing = true;
           delay(print_delay_1);
           yDraw = scroll_line(TFT_RED);
+#ifdef T_DECK
+          yDraw = max(static_cast<int>(yDraw), static_cast<int>(STATUS_BAR_WIDTH + TEXT_HEIGHT));
+#endif
           tft.setCursor(xPos, yDraw);
+#ifdef T_DECK
+          tft.setTextColor(TFT_GREEN, 0x0862);
+#else
           tft.setTextColor(TFT_GREEN, TFT_BLACK);
+#endif
           tft.print(display_buffer->shift());
           printing = false;
           delay(print_delay_2);
@@ -556,6 +675,18 @@ void Display::drawStylus()
 //====================================================================================
 //   Decode and render the Jpeg image onto the TFT screen
 //====================================================================================
+#ifdef T_DECK
+void Display::drawTDeckSplashLogo() {
+  if (JpegDec.decodeArray(TDeckSplashLogoJpeg, TDeckSplashLogoJpegSize)) {
+    jpegRender(0, 0);
+  } else {
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawCentreString("MARAUDER", tft.width() / 2, tft.height() / 2 - 8, 4);
+  }
+}
+#endif
+
 void Display::jpegRender(int xpos, int ypos) {
 
   // retrieve infomration about the image
@@ -809,6 +940,16 @@ void Display::updateBanner(String msg)
 void Display::buildBanner(String msg, int xpos)
 {
   int h = TEXT_HEIGHT;
+
+  #ifdef T_DECK
+  this->tft.fillRect(0, STATUS_BAR_WIDTH, SCREEN_WIDTH, TEXT_HEIGHT, 0x18E4);
+  this->tft.drawFastHLine(0, STATUS_BAR_WIDTH + TEXT_HEIGHT - 1, SCREEN_WIDTH, 0xC629);
+  this->tft.setFreeFont(NULL);
+  this->tft.setTextSize(1);
+  this->tft.setTextColor(TFT_WHITE, 0x18E4);
+  this->showCenterText(msg, STATUS_BAR_WIDTH);
+  return;
+  #endif
 
   this->tft.fillRect(0, STATUS_BAR_WIDTH, SCREEN_WIDTH, TEXT_HEIGHT, TFT_BLACK);
   this->tft.setFreeFont(NULL);           // Font 4 selected

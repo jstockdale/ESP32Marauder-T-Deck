@@ -29,7 +29,8 @@ class Settings {
     T loadSetting(String name);
 
     template <typename T>
-    T saveSetting(String key, bool value);
+    bool saveSetting(String key, T value);
+    bool saveWiFiCredentials(String ssid, String password);
 
     bool toggleSetting(String key);
     String getSettingType(String key);
@@ -38,13 +39,13 @@ class Settings {
 
     //template<>
     //int loadSetting<int>(String key);
-    
+
     //template<>
     //String loadSetting<String>(String key);
-    
+
     //template<>
     //bool loadSetting<bool>(String key);
-    
+
     //template<>
     //uint8_t loadSetting<uint8_t>(String key);
 

@@ -8,115 +8,64 @@ char nmeaBuffer[100];
 
 MicroNMEA nmea(nmeaBuffer, sizeof(nmeaBuffer));
 
-HardwareSerial Serial1(GPS_SERIAL_INDEX);
+static HardwareSerial gpsSerial(GPS_SERIAL_INDEX);
 
 static bool GPS_Recovery();
 
 void GpsInterface::begin() {
+  const uint32_t probeDurationMs = 3000;
+  const uint32_t baudRates[] = {38400, 9600};
+  uint32_t detectedBaud = 0;
 
-  /*#ifdef MARAUDER_MINI
-    pinMode(26, OUTPUT);
-
-    delay(1);
-
-    analogWrite(26, 243);
-    delay(1);
-
-    Serial.println("Activated GPS");
+  for (uint8_t attempt = 0; attempt < 2 && detectedBaud == 0; ++attempt) {
+    const uint32_t baud = baudRates[attempt];
+    gpsSerial.end();
+    gpsSerial.begin(baud, SERIAL_8N1, GPS_RX, GPS_TX);
     delay(100);
-  #endif*/
-    String ver = "";
-    // L76K GPS USE 9600 BAUDRATE
-    Serial1.begin(38400, SERIAL_8N1, GPS_RX, GPS_TX);
-    Serial1.setTimeout(100);
-    bool result = false;
-    uint32_t startTimeout ;
-    for (int i = 0; i < 3; ++i) {
-        Serial1.write("$PCAS03,0,0,0,0,0,0,0,0,0,0,,,0,0*02\r\n");
-        delay(5);
-        // Get version information
-        startTimeout = millis() + 3000;
-        Serial.print("Try to init L76K . Wait stop .");
-        while (Serial1.available() && millis() < startTimeout) {
-            Serial.print(".");
-            Serial1.readString();
-            if (millis() > startTimeout) {
-                Serial.println("Wait L76K stop NMEA timeout!");
-                result = false;
-                break;
-            }
-        };
-        Serial.println();
-        Serial1.flush();
-        delay(200);
 
-        Serial1.write("$PCAS06,0*1B\r\n");
-        startTimeout = millis() + 500;
-        ver = "";
-        while (!Serial1.available()) {
-            if (millis() > startTimeout) {
-                Serial.println("Get L76K timeout!");
-                result = false;
-                break;
-            }
-        };
-        Serial.println();
-        Serial1.flush();
-        delay(200);
-
-        Serial1.write("$PCAS06,0*1B\r\n");
-        startTimeout = millis() + 500;
-        ver = "";
-        while (!Serial1.available()) {
-            if (millis() > startTimeout) {
-                Serial.println("Get L76K timeout!");
-                result = false;
-                break;
-            }
-        }
-        Serial1.setTimeout(10);
-        ver = Serial1.readStringUntil('\n');
-        Serial.print("Got ver: " + ver);
-        if (ver.startsWith("$GPTXT,01,01,02")) {
-            Serial.println("L76K GNSS init succeeded, using L76K GNSS Module");
-            result = true;
-            break;
-        }
-        delay(500);
+    bool receivedData = false;
+    const uint32_t start = millis();
+    while (millis() - start < probeDurationMs) {
+      while (gpsSerial.available()) {
+        const char c = static_cast<char>(gpsSerial.read());
+        const bool sentenceComplete = nmea.process(c);
+        receivedData = (sentenceComplete && MicroNMEA::testChecksum(nmeaBuffer)) || receivedData;
+      }
+      delay(1);
     }
-    Serial.println("Initialize the L76K Chip, use GPS + GLONASS");
-    // Initialize the L76K Chip, use GPS + GLONASS
-    Serial1.write("$PCAS04,5*1C\r\n");
-    delay(250);
-    Serial1.write("$PCAS03,1,1,1,1,1,1,1,1,1,1,,,0,0*26\r\n");
-    delay(250);
-    // Switch to Vehicle Mode, since SoftRF enables Aviation < 2g
-    //Serial1.write("$PCAS11,3*1E\r\n");
-  
-  //Serial1.begin(9600, SERIAL_8N1, GPS_TX, GPS_RX);
 
-  //MicroNMEA::sendSentence(Serial1, "$PSTMSETPAR,1201,0x00000042");
-  //MicroNMEA::sendSentence(Serial1, "$PSTMSAVEPAR");
-
-  //MicroNMEA::sendSentence(Serial1, "$PSTMSRR");
-
-  delay(1000);
-
-  if (Serial1.available()) {
-    Serial.println("GPS Attached Successfully");
-    this->gps_enabled = true;
-    while (Serial1.available()) {
-      //Fetch the character one by one
-      char c = Serial1.read();
-      //Serial.print(c);
-      //Pass the character to the library
-      nmea.process(c);
+    if (receivedData) {
+      detectedBaud = baud;
+      Serial.printf("GNSS detected at %lu baud\n", static_cast<unsigned long>(baud));
     }
   }
-  else {
-    this->gps_enabled = false;
-    Serial.println("GPS Not Found");
+
+  this->gps_enabled = detectedBaud != 0;
+  this->gps_baud = detectedBaud ? detectedBaud : 9600;
+  this->gps_seen_nmea = detectedBaud != 0;
+  this->gps_last_nmea_ms = detectedBaud ? millis() : 0;
+  this->gps_retry_at_ms = millis() + 3000;
+  if (!this->gps_enabled) {
+    Serial.println("GNSS not detected at 38400 or 9600 baud");
+    // Keep probing in the background. The receiver can power up later than
+    // the MCU, and startup must not block the UI waiting for it.
+    gpsSerial.end();
+    gpsSerial.begin(this->gps_baud, SERIAL_8N1, GPS_RX, GPS_TX);
+    this->type_flag=GPSTYPE_NATIVE;
+    this->disable_queue();
+    nmea.setUnknownSentenceHandler(gps_nmea_notimp);
+    return;
   }
+
+  // The T-Deck Plus has shipped with both MIA-M10Q and L76K receivers.
+  // Only the L76K understands the PCAS configuration sentences.
+  if (detectedBaud == 9600) {
+    gpsSerial.write("$PCAS04,5*1C\r\n");
+    delay(250);
+    gpsSerial.write("$PCAS03,1,1,1,1,1,1,1,1,1,1,,,0,0*26\r\n");
+    delay(250);
+  }
+  Serial.println("GNSS attached successfully");
   
 
   this->type_flag=GPSTYPE_NATIVE; //enforce default
@@ -389,7 +338,7 @@ void GpsInterface::flush_queue_textin(){
 }
 
 void GpsInterface::sendSentence(const char* sentence){
-  MicroNMEA::sendSentence(Serial1, sentence);
+  MicroNMEA::sendSentence(gpsSerial, sentence);
 }
 
 void GpsInterface::sendSentence(Stream &s, const char* sentence){
@@ -617,6 +566,14 @@ bool GpsInterface::getGpsModuleStatus() {
   return this->gps_enabled;
 }
 
+bool GpsInterface::hasRecentNmeaData() {
+  return this->gps_seen_nmea && (millis() - this->gps_last_nmea_ms < 5000);
+}
+
+uint32_t GpsInterface::getGpsBaud() {
+  return this->gps_baud;
+}
+
 String GpsInterface::getText() {
   return this->gps_text;
 }
@@ -720,12 +677,35 @@ String GpsInterface::getNmeaNotparsed() {
 }
 
 void GpsInterface::main() {
-  while (Serial1.available()) {
+  while (gpsSerial.available()) {
     //Fetch the character one by one
-    char c = Serial1.read();
+    char c = gpsSerial.read();
     //Serial.print(c);
     //Pass the character to the library
-    nmea.process(c);
+    const bool sentenceComplete = nmea.process(c);
+    if (sentenceComplete && MicroNMEA::testChecksum(nmeaBuffer)) {
+      this->gps_seen_nmea = true;
+      this->gps_last_nmea_ms = millis();
+      if (!this->gps_enabled) {
+        this->gps_enabled = true;
+        Serial.printf("GNSS detected during retry at %lu baud\n",
+                      static_cast<unsigned long>(this->gps_baud));
+        if (this->gps_baud == 9600) {
+          gpsSerial.write("$PCAS04,5*1C\r\n");
+          gpsSerial.write("$PCAS03,1,1,1,1,1,1,1,1,1,1,,,0,0*26\r\n");
+        }
+      }
+    }
+  }
+
+  // Retry a silent receiver without blocking rendering or input handling.
+  // T-Deck Plus units may use 38400 (MIA-M10Q) or 9600 (L76K).
+  if (!this->gps_enabled && static_cast<int32_t>(millis() - this->gps_retry_at_ms) >= 0) {
+    this->gps_baud = this->gps_baud == 38400 ? 9600 : 38400;
+    gpsSerial.end();
+    gpsSerial.begin(this->gps_baud, SERIAL_8N1, GPS_RX, GPS_TX);
+    this->gps_retry_at_ms = millis() + 3000;
+    Serial.printf("Retrying GNSS UART at %lu baud\n", static_cast<unsigned long>(this->gps_baud));
   }
 
   uint8_t num_sat = nmea.getNumSatellites();

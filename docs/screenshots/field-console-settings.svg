@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 320 240">
+  <rect width="320" height="240" fill="#050907"/>
+  <g opacity=".16" stroke="#34533d" stroke-width=".5"><path d="M0 40H320M0 197H320M8 40V197M312 40V197"/></g>
+  <rect width="320" height="16" fill="#293b2d"/>
+  <text x="8" y="10.5" font-family="monospace" font-size="7" fill="#e8eee8">CH: 1</text>
+  <text x="72" y="10.5" font-family="monospace" font-size="7" fill="#e8eee8">RAM: 214KB</text>
+  <path d="M229 4h9v8h-9zM231 6h5M231 8h5M231 10h5" fill="none" stroke="#79d18a" stroke-width=".8"/>
+  <text x="246" y="10.5" font-family="monospace" font-size="7" fill="#e8eee8">SD READY</text>
+  <rect y="16" width="320" height="24" fill="#080d0a"/>
+  <text x="160" y="32" text-anchor="middle" font-family="monospace" font-size="11" font-weight="bold" fill="#d9e1d8">SETTINGS</text>
+  <path d="M8 40H312" stroke="#314638" stroke-width=".7"/>
+  <g font-family="monospace" font-size="8">
+    <rect x="8" y="48" width="304" height="21" fill="#d5a83d" stroke="#e8c767"/>
+    <text x="9" y="62" fill="#060907">01</text><text x="30" y="62" fill="#060907">Back</text>
+    <rect x="8" y="71" width="304" height="21" fill="#080d0a" stroke="#294033"/>
+    <text x="9" y="85" fill="#55c4aa">02</text><text x="30" y="85" fill="#d9e1d8">Wi-Fi credentials</text><text x="305" y="85" text-anchor="end" fill="#6c8870">NOT SET</text>
+    <rect x="8" y="94" width="304" height="21" fill="#080d0a" stroke="#294033"/>
+    <text x="9" y="108" fill="#55c889">03</text><text x="30" y="108" fill="#d9e1d8">Connect saved Wi-Fi</text>
+    <rect x="8" y="117" width="304" height="21" fill="#080d0a" stroke="#294033"/>
+    <text x="9" y="131" fill="#d8ad45">04</text><text x="30" y="131" fill="#d9e1d8">Backlight brightness</text><text x="305" y="131" text-anchor="end" fill="#6c8870">100%</text>
+    <rect x="8" y="140" width="304" height="21" fill="#080d0a" stroke="#294033"/>
+    <text x="9" y="154" fill="#d8ad45">05</text><text x="30" y="154" fill="#d9e1d8">Text scale</text><text x="305" y="154" text-anchor="end" fill="#6c8870">COMPACT</text>
+    <rect x="8" y="163" width="304" height="21" fill="#080d0a" stroke="#294033"/>
+    <text x="9" y="177" fill="#55c4aa">06</text><text x="30" y="177" fill="#d9e1d8">Tooltips</text><text x="305" y="177" text-anchor="end" fill="#6c8870">[ON]</text>
+  </g>
+  <rect y="196" width="320" height="44" fill="#080d0a"/>
+  <path d="M8 197H312" stroke="#314638" stroke-width=".8"/>
+  <text x="8" y="212" font-family="monospace" font-size="8" fill="#55c4d4">FIELD NOTE</text>
+  <text x="8" y="226" font-family="monospace" font-size="8" fill="#b6c3b8">Select a setting to change or inspect.</text>
+  <text x="8" y="238" font-family="monospace" font-size="7" fill="#b6c3b8">W/S NAV  D OPEN  A BACK</text>
+</svg>
