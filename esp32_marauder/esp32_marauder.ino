@@ -154,11 +154,10 @@ CommandLine cli_obj;
   MenuFunctions menu_function_obj;
   #ifdef T_DECK
   static void showTDeckBootStatus(const String &message) {
-    display_obj.tft.fillRect(8, 42, 304, 132, TFT_BLACK);
-    display_obj.tft.setTextColor(TFT_GREEN, TFT_BLACK);
-    display_obj.tft.drawCentreString("MARAUDER  /  STARTUP", 160, 48, 2);
-    display_obj.tft.drawCentreString(message, 160, 91, 2);
+    // Keep all logo artwork clear; reserve only the final text row for progress.
+    display_obj.tft.fillRect(0, 222, 320, 18, TFT_BLACK);
     display_obj.tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    display_obj.tft.drawCentreString(message, 160, 225, 1);
   }
   #define BOOT_STATUS(message) showTDeckBootStatus(message)
   #else
@@ -272,6 +271,7 @@ void setup()
 
   #ifdef T_DECK
     display_obj.tft.fillScreen(TFT_BLACK);
+    display_obj.drawTDeckSplashLogo();
     showTDeckBootStatus("Starting T-Deck Plus...");
     backlightOn();
     Serial.println(F("T-Deck LCD initialized"));
@@ -322,9 +322,11 @@ void setup()
   
   #ifdef HAS_SCREEN
     Serial.println("WIDTH, HEIGHT: " + String(TFT_WIDTH) + ", " + String(TFT_HEIGHT));
-    display_obj.tft.drawCentreString("ESP32 Marauder", 320/2, 240 * 0.33, 1);
-    display_obj.tft.drawCentreString("JustCallMeKoko", 320/2, 240 * 0.5, 1);
-    display_obj.tft.drawCentreString(display_obj.version_number, 320/2, 240 * 0.66, 1);
+    #ifndef T_DECK
+      display_obj.tft.drawCentreString("ESP32 Marauder", 320/2, 240 * 0.33, 1);
+      display_obj.tft.drawCentreString("JustCallMeKoko", 320/2, 240 * 0.5, 1);
+      display_obj.tft.drawCentreString(display_obj.version_number, 320/2, 240 * 0.66, 1);
+    #endif
   #endif
 
 

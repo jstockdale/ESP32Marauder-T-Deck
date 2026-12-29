@@ -1,5 +1,8 @@
 #include "Display.h"
 #include "lang_var.h"
+#ifdef T_DECK
+#include "TDeckSplashLogo.h"
+#endif
 
 #ifdef HAS_SCREEN
 
@@ -672,6 +675,18 @@ void Display::drawStylus()
 //====================================================================================
 //   Decode and render the Jpeg image onto the TFT screen
 //====================================================================================
+#ifdef T_DECK
+void Display::drawTDeckSplashLogo() {
+  if (JpegDec.decodeArray(TDeckSplashLogoJpeg, TDeckSplashLogoJpegSize)) {
+    jpegRender(0, 0);
+  } else {
+    tft.fillScreen(TFT_BLACK);
+    tft.setTextColor(TFT_WHITE, TFT_BLACK);
+    tft.drawCentreString("MARAUDER", tft.width() / 2, tft.height() / 2 - 8, 4);
+  }
+}
+#endif
+
 void Display::jpegRender(int xpos, int ypos) {
 
   // retrieve infomration about the image

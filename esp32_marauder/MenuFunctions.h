@@ -135,8 +135,11 @@ class MenuFunctions
     Menu layoutMenu;
     int touchEntry = -1;
     bool touchDown = false;
+    bool touchRearmLocked = false;
     int16_t touchStartY = -1;
     uint8_t touchReleaseFrames = 0;
+    uint32_t lastWizardNavigationMs = 0;
+    uint32_t lastMenuNavigationMs = 0;
     bool firstRunWizardActive = false;
     bool firstRunWizardDrawn = false;
     uint8_t firstRunWizardStep = 0;
@@ -159,6 +162,14 @@ class MenuFunctions
     Menu bluetoothMenu;
     Menu badusbMenu;
     Menu deviceMenu;
+#ifdef T_DECK
+    Menu filesMenu;
+    Menu sdBrowserMenu;
+    Menu powerMenu;
+    Menu rebootConfirmMenu;
+    String sdBrowserPath;
+    void refreshSDBrowser();
+#endif
 
     // Device menu stuff
     Menu whichUpdateMenu;

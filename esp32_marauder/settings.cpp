@@ -149,7 +149,8 @@ bool Settings::begin() {
   changed |= ensureSetting(settings, "WiFiSetupComplete", "bool", false, 0, 1);
   changed |= ensureSetting(settings, "Brightness", "int", 100, 0, 100);
   changed |= ensureSetting(settings, "TextScale", "int", 1, 1, 2);
-  changed |= ensureSetting(settings, "MenuLayout", "int", 1, 0, 2);
+  changed |= ensureSetting(settings, "MenuLayout", "int", 0, 0, 2);
+  changed |= ensureSetting(settings, "MenuLayoutListDefaulted", "bool", false, 0, 1);
 
   String jsonString;
   if (serializeJson(json, jsonString) == 0) return false;
@@ -307,7 +308,8 @@ bool Settings::createDefaultSettings(fs::FS &fs) {
   ensureSetting(settings, "WiFiSetupComplete", "bool", false, 0, 1);
   ensureSetting(settings, "Brightness", "int", 100, 0, 100);
   ensureSetting(settings, "TextScale", "int", 1, 1, 2);
-  ensureSetting(settings, "MenuLayout", "int", 1, 0, 2);
+  ensureSetting(settings, "MenuLayout", "int", 0, 0, 2);
+  ensureSetting(settings, "MenuLayoutListDefaulted", "bool", false, 0, 1);
 
   String jsonString;
   if (serializeJson(json, jsonString) == 0) return false;
