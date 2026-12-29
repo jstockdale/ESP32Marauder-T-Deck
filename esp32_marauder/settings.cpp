@@ -26,7 +26,9 @@ bool writeSettingsFile(const String &jsonString) {
   if (settingsUseNvs) {
     Preferences preferences;
     if (!preferences.begin(SETTINGS_NVS_NAMESPACE)) return false;
-    return preferences.putString(SETTINGS_NVS_KEY, jsonString) == jsonString.length();
+    const bool stored = preferences.putString(SETTINGS_NVS_KEY, jsonString) == jsonString.length();
+    preferences.end();
+    return stored;
   }
 #endif
   SPIFFS.remove(SETTINGS_TEMP_PATH);
@@ -147,7 +149,7 @@ bool Settings::begin() {
   changed |= ensureStringSetting(settings, "WiFiSSID", "");
   changed |= ensureStringSetting(settings, "WiFiPassword", "");
   changed |= ensureSetting(settings, "WiFiSetupComplete", "bool", false, 0, 1);
-  changed |= ensureSetting(settings, "Brightness", "int", 100, 0, 100);
+  changed |= ensureSetting(settings, "Brightness", "int", 100, 20, 100);
   changed |= ensureSetting(settings, "TextScale", "int", 1, 1, 2);
   changed |= ensureSetting(settings, "MenuLayout", "int", 0, 0, 2);
   changed |= ensureSetting(settings, "MenuLayoutListDefaulted", "bool", false, 0, 1);
@@ -306,7 +308,7 @@ bool Settings::createDefaultSettings(fs::FS &fs) {
   ensureStringSetting(settings, "WiFiSSID", "");
   ensureStringSetting(settings, "WiFiPassword", "");
   ensureSetting(settings, "WiFiSetupComplete", "bool", false, 0, 1);
-  ensureSetting(settings, "Brightness", "int", 100, 0, 100);
+  ensureSetting(settings, "Brightness", "int", 100, 20, 100);
   ensureSetting(settings, "TextScale", "int", 1, 1, 2);
   ensureSetting(settings, "MenuLayout", "int", 0, 0, 2);
   ensureSetting(settings, "MenuLayoutListDefaulted", "bool", false, 0, 1);

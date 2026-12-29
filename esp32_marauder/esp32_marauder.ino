@@ -315,9 +315,9 @@ void setup()
     pinMode(D_BTN, INPUT_PULLUP);
     attachInterrupt(D_BTN, ISR_down, FALLING);
     pinMode(L_BTN, INPUT_PULLUP);
-    attachInterrupt(L_BTN, ISR_left, FALLING);
+    attachInterrupt(L_BTN, ISR_right, FALLING);
     pinMode(R_BTN, INPUT_PULLUP);
-    attachInterrupt(R_BTN, ISR_right, FALLING);
+    attachInterrupt(R_BTN, ISR_left, FALLING);
   #endif
   
   #ifdef HAS_SCREEN
@@ -363,8 +363,11 @@ void setup()
 
   #ifdef T_DECK
     const int savedBrightness = settings_obj.loadSetting<int>("Brightness");
+    const int usableBrightness = constrain(savedBrightness, 20, 100);
+    if (usableBrightness != savedBrightness)
+      settings_obj.saveSetting<int>("Brightness", usableBrightness);
     if (!display_obj.headless_mode)
-      setTDeckBrightness(savedBrightness >= 20 && savedBrightness <= 100 ? savedBrightness : 100);
+      setTDeckBrightness(usableBrightness);
   #endif
 
   #ifdef HAS_SCREEN

@@ -24,7 +24,7 @@
   #define LILYGO_T_DECK
   //// END BOARD TARGETS
 
-  #define MARAUDER_VERSION "v1.2.4"
+  #define MARAUDER_VERSION "v1.2.5"
 
   //// HARDWARE NAMES
   #ifdef MARAUDER_M5STICKC

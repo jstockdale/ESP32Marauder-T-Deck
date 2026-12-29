@@ -167,8 +167,10 @@ class MenuFunctions
     Menu sdBrowserMenu;
     Menu powerMenu;
     Menu rebootConfirmMenu;
+    Menu settingChoiceMenu;
     String sdBrowserPath;
     void refreshSDBrowser();
+    void openSettingChoice(const String &key);
 #endif
 
     // Device menu stuff
@@ -277,6 +279,9 @@ class MenuFunctions
     void updateStatusBar();
     void addSSIDGFX();
     void addWiFiCredentialsGFX(const String &ssid = String());
+    #ifdef T_DECK
+      void resumeWizardAfterWiFi();
+    #endif
     void addAPGFX(String type = "AP");
     void addStationGFX();
     void buildButtons(Menu* menu, int starting_index = 0, String button_name = "");

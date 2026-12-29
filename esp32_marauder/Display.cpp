@@ -373,7 +373,7 @@ void Display::touchToExit()
   tft.fillRoundRect(220, 20, 92, 24, 4, 0x18E4);
   tft.drawRoundRect(220, 20, 92, 24, 4, 0xC629);
   tft.setTextColor(TFT_WHITE, 0x18E4);
-  tft.drawCentreString("A / TOUCH: BACK", 266, 27, 1);
+  tft.drawCentreString("BACK", 266, 27, 2);
   return;
 #endif
   tft.setTextColor(TFT_BLACK, TFT_LIGHTGREY);

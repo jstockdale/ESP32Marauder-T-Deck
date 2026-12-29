@@ -28,15 +28,15 @@ uint8_t MenuFunctions::visibleRows() const {
 void MenuFunctions::drawFirstRunWizard() {
   auto &tft = display_obj.tft;
   static const char *const titles[] = {
-    "Wi-Fi access", "Screen brightness", "Text size", "Menu layout", "Tool options", "Ready"
+    "Wi-Fi", "Brightness", "Text size", "Menu layout", "Tool options", "Finish"
   };
   static const char *const descriptions[] = {
-    "Save a network for updates and online features. You can skip this step.",
-    "Set a comfortable backlight level. You can change it later in Settings.",
-    "Choose compact or large menu text.",
-    "Choose List, Icons or Scroll navigation.",
-    "Review the existing tool switches. Select a row to change it.",
-    "Setup is complete. Your choices remain available in Settings."
+    "Choose a network to save, enter one manually, or continue without Wi-Fi.",
+    "Tap Change or press C to set the backlight level.",
+    "Choose the menu text size that is easiest to read.",
+    "Choose how menu items appear. You can change this later.",
+    "Tap a switch to change it. All options remain in Settings.",
+    "Setup is ready. Finish to save and open the main menu."
   };
   static const char *const toolKeys[] = {
     "ForcePMKID", "ForceProbe", "SavePCAP", "EnableLED", "ChannelHop", "Tooltips"
@@ -45,220 +45,199 @@ void MenuFunctions::drawFirstRunWizard() {
     "Force PMKID", "Force probe", "Save PCAP", "Enable LED", "Channel hop", "Tooltips"
   };
   const uint8_t step = min(firstRunWizardStep, static_cast<uint8_t>(5));
-  const uint16_t ink = 0xFFFF;
+  constexpr uint16_t page = 0xE71C;
+  constexpr uint16_t card = TFT_WHITE;
+  constexpr uint16_t ink = 0x18E3;
+  constexpr uint16_t blue = 0x249F;
 
   tft.setFreeFont(nullptr);
   tft.setTextWrap(false);
   tft.setTextSize(1);
-  tft.fillScreen(background);
+  tft.fillScreen(page);
   drawStatusBar();
-  tft.fillRect(0, 16, 320, 28, panel);
-  tft.drawFastHLine(0, 43, 320, panelEdge);
+  tft.fillRect(0, 16, 320, 32, ink);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(ink, panel);
-  tft.drawString("DEVICE SETUP", 12, 30, 2);
-  tft.setTextDatum(TR_DATUM);
-  tft.setTextColor(accent, panel);
-  tft.drawString(String(step + 1) + " / 6", 308, 30, 2);
+  tft.setTextColor(TFT_WHITE, ink);
+  tft.drawString("SETUP", 12, 32, 2);
+  tft.setTextDatum(MR_DATUM);
+  tft.drawString(String(step + 1) + " / 6", 308, 32, 2);
   tft.setTextDatum(TL_DATUM);
-
-  // Simple progress marks make the wizard distinct from ordinary menus.
   for (uint8_t i = 0; i < 6; ++i)
-    tft.fillRect(12 + i * 49, 50, 42, 3, i <= step ? accent : panelEdge);
-  tft.fillRect(8, 61, 304, 137, panel);
-  tft.drawRect(8, 61, 304, 137, panelEdge);
-  tft.setTextColor(ink, panel);
-  tft.drawString(titles[step], 18, 74, 2);
-  tft.setTextColor(0xBDF7, panel);
-  String explanation = descriptions[step];
-  int lineY = 98;
-  while (explanation.length() && lineY <= 128) {
-    int split = explanation.length();
-    while (split > 1 && tft.textWidth(explanation.substring(0, split), 1) > 278) {
-      int space = explanation.lastIndexOf(' ', split - 1);
+    tft.fillRect(10 + i * 51, 54, 45, 4, i <= step ? blue : 0xAD55);
+
+  tft.setTextColor(ink, page);
+  tft.drawString(titles[step], 12, 67, 4);
+  String description = descriptions[step];
+  int lineY = 103;
+  while (description.length() && lineY <= 119) {
+    int split = description.length();
+    while (split > 1 && tft.textWidth(description.substring(0, split), 1) > 296) {
+      const int space = description.lastIndexOf(' ', split - 1);
       if (space <= 0) break;
       split = space;
     }
-    tft.drawString(explanation.substring(0, split), 18, lineY, 1);
-    explanation = split < explanation.length() ? explanation.substring(split + 1) : String();
+    tft.drawString(description.substring(0, split), 12, lineY, 1);
+    description = split < description.length() ? description.substring(split + 1) : String();
     lineY += 14;
   }
 
-  String value;
-  switch (step) {
-    case 0: {
-      const String ssid = settings_obj.loadSetting<String>("WiFiSSID");
-      value = ssid.length() ? "Saved: " + ssid : "No network saved";
-      break;
+  tft.fillRect(8, 131, 304, 73, card);
+  tft.drawRect(8, 131, 304, 73, 0xB596);
+  if (step == 0) {
+    String ssid = settings_obj.loadSetting<String>("WiFiSSID");
+    if (!ssid.length()) ssid = "No saved network";
+    while (ssid.length() && tft.textWidth(ssid, 2) > 280) ssid.remove(ssid.length() - 1);
+    tft.setTextColor(ink, card);
+    tft.drawString(ssid, 16, 140, 2);
+    tft.fillRect(16, 168, 138, 29, blue);
+    tft.fillRect(166, 168, 138, 29, 0x31A7);
+    tft.setTextDatum(MC_DATUM);
+    tft.setTextColor(TFT_WHITE, blue);
+    tft.drawString("SCAN WI-FI", 85, 182, 2);
+    tft.setTextColor(TFT_WHITE, 0x31A7);
+    tft.drawString("ENTER MANUALLY", 235, 182, 1);
+    tft.setTextDatum(TL_DATUM);
+  } else if (step == 4) {
+    // Two columns give every switch a touch target at least 23 pixels high.
+    for (uint8_t i = 0; i < 6; ++i) {
+      const int x = 13 + (i % 2) * 149;
+      const int y = 134 + (i / 2) * 23;
+      const bool focused = i == firstRunWizardTool;
+      const bool enabled = settings_obj.loadSetting<bool>(toolKeys[i]);
+      const uint16_t fill = focused ? 0xC63B : card;
+      tft.fillRect(x, y, 145, 22, fill);
+      tft.setTextColor(ink, fill);
+      tft.drawString(toolLabels[i], x + 4, y + 7, 1);
+      tft.setTextDatum(TR_DATUM);
+      tft.setTextColor(enabled ? blue : 0x7BEF, fill);
+      tft.drawString(enabled ? "ON" : "OFF", x + 141, y + 7, 1);
+      tft.setTextDatum(TL_DATUM);
     }
-    case 1: value = "Brightness: " + String(settings_obj.loadSetting<int>("Brightness")) + "%"; break;
-    case 2: value = settings_obj.loadSetting<int>("TextScale") == 2 ? "Text size: Large" : "Text size: Compact"; break;
-    case 3: {
-      const int selectedLayout = constrain(settings_obj.loadSetting<int>("MenuLayout"), 0, 2);
-      value = String("Layout: ") + layoutNames[selectedLayout];
-      break;
-    }
-    case 4:
-      for (uint8_t i = 0; i < 6; ++i) {
-        const int y = 104 + i * 13;
-        const bool focused = i == firstRunWizardTool;
-        const bool enabled = settings_obj.loadSetting<bool>(toolKeys[i]);
-        tft.fillRect(17, y - 2, 286, 12, focused ? selectedPanel : panel);
-        tft.setTextColor(focused ? ink : 0xBDF7, focused ? selectedPanel : panel);
-        tft.drawString(String(focused ? "> " : "  ") + toolLabels[i], 22, y + 4, 1);
-        tft.setTextDatum(TR_DATUM);
-        tft.drawString(enabled ? "ON" : "OFF", 298, y + 4, 1);
-        tft.setTextDatum(TL_DATUM);
-      }
-      break;
-    default: value = "Press C or Next to return to the home menu."; break;
-  }
-  if (step != 4) {
-    tft.setTextColor(accent, panel);
-    tft.drawString(value, 18, 151, 2);
-    tft.setTextColor(0xBDF7, panel);
-    tft.drawString(step == 0 ? "C opens nearby network search" : "C changes this setting", 18, 177, 1);
+  } else {
+    String value;
+    if (step == 1) value = String(settings_obj.loadSetting<int>("Brightness")) + "% brightness";
+    else if (step == 2) value = settings_obj.loadSetting<int>("TextScale") == 2 ? "Large text" : "Compact text";
+    else if (step == 3) value = String(layoutNames[constrain(settings_obj.loadSetting<int>("MenuLayout"), 0, 2)]) + " layout";
+    else value = "Ready to open Marauder";
+    tft.setTextColor(ink, card);
+    tft.drawString(value, 17, 145, 2);
+    tft.setTextColor(blue, card);
+    tft.drawString(step == 5 ? "Tap here to finish" : "Tap here or press C to change", 17, 178, 1);
   }
 
-  tft.fillRect(0, 211, 320, 29, 0x18E3);
-  tft.drawFastHLine(0, 211, 320, panelEdge);
+  tft.fillRect(0, 212, 320, 28, ink);
   tft.setTextDatum(ML_DATUM);
-  tft.setTextColor(ink, 0x18E3);
-  tft.drawString(step == 0 ? "A  EXIT" : "A  BACK", 12, 226, 1);
-  tft.setTextColor(0xBDF7, 0x18E3);
-  tft.drawString("B  SKIP", 115, 226, 1);
-  tft.setTextColor(accent, 0x18E3);
+  tft.setTextColor(step ? TFT_WHITE : 0x7BEF, ink);
+  tft.drawString("BACK", 12, 226, 1);
+  tft.setTextColor(TFT_WHITE, ink);
+  tft.drawString(step == 4 ? "TOGGLE" : (step == 5 ? "FINISH" : (step == 0 ? "SCAN" : "CHANGE")), 115, 226, 1);
   tft.setTextDatum(MR_DATUM);
-  tft.drawString(step == 5 ? "C  FINISH" : "C  NEXT", 308, 226, 1);
+  tft.setTextColor(0x5DBF, ink);
+  tft.drawString(step == 5 ? "FINISH" : "NEXT", 308, 226, 1);
   tft.setTextDatum(TL_DATUM);
 }
 
 void MenuFunctions::handleFirstRunWizard(bool touchPressed, int16_t x, int16_t y,
                                          bool up, bool down, bool left, bool right, bool open) {
-  // Trackball switches can bounce and GT911 can briefly lose a held contact.
-  // Accept one page change, then require a quiet release and a short settling
-  // interval before accepting another navigation event.
-  auto allowPageNavigation = [this]() {
-    const uint32_t now = millis();
-    if (this->lastWizardNavigationMs != 0 && now - this->lastWizardNavigationMs < 400) return false;
-    this->lastWizardNavigationMs = now;
-    return true;
-  };
-  if (this->touchRearmLocked) {
-    if (touchPressed) this->touchReleaseFrames = 0;
-    else if (++this->touchReleaseFrames >= 12) {
-      this->touchRearmLocked = false;
-      this->touchReleaseFrames = 0;
-    }
-    return;
-  }
-
   static const char *const toolKeys[] = {
     "ForcePMKID", "ForceProbe", "SavePCAP", "EnableLED", "ChannelHop", "Tooltips"
   };
-  auto finishWizard = [this]() {
-    settings_obj.saveSetting<bool>("WiFiSetupComplete", true);
+  auto finish = [this]() {
+    if (!settings_obj.saveSetting<bool>("WiFiSetupComplete", true)) return;
     firstRunWizardActive = false;
     changeMenu(&mainMenu);
   };
-  auto advanceWizard = [this, finishWizard, &allowPageNavigation]() {
-    if (!allowPageNavigation()) return;
-    if (firstRunWizardStep >= 5) finishWizard();
-    else {
-      ++firstRunWizardStep;
+  auto movePage = [this, &finish](int delta) {
+    const uint32_t now = millis();
+    if (lastWizardNavigationMs && now - lastWizardNavigationMs < 350) return;
+    lastWizardNavigationMs = now;
+    if (delta > 0 && firstRunWizardStep >= 5) { finish(); return; }
+    const int target = constrain(static_cast<int>(firstRunWizardStep) + delta, 0, 5);
+    if (target != firstRunWizardStep) {
+      firstRunWizardStep = target;
       drawFirstRunWizard();
     }
   };
-  auto backWizard = [this, finishWizard, &allowPageNavigation]() {
-    if (!allowPageNavigation()) return;
-    if (firstRunWizardStep == 0) finishWizard();
-    else {
-      --firstRunWizardStep;
-      drawFirstRunWizard();
-    }
-  };
-  auto configure = [this, finishWizard]() {
-    switch (firstRunWizardStep) {
-      case 0:
+  auto edit = [this, &finish](int action) {
+    if (firstRunWizardStep == 0) {
+      if (action == 1) {
+        wifi_scan_obj.currentScanMode = LV_JOIN_WIFI;
+        addWiFiCredentialsGFX();
+      } else {
         networkSetupMenu.parentMenu = &wifiSetupMenu;
         findWiFiNetworks();
-        break;
-      case 1: {
-        int brightness = settings_obj.loadSetting<int>("Brightness");
-        brightness = brightness >= 100 ? 20 : brightness + 20;
-        if (settings_obj.saveSetting<int>("Brightness", brightness)) setTDeckBrightness(brightness);
-        drawFirstRunWizard();
-        break;
       }
-      case 2: {
-        const int scale = settings_obj.loadSetting<int>("TextScale") == 1 ? 2 : 1;
-        settings_obj.saveSetting<int>("TextScale", scale);
-        drawFirstRunWizard();
-        break;
-      }
-      case 3: {
-        const int nextLayout = (settings_obj.loadSetting<int>("MenuLayout") + 1) % 3;
-        settings_obj.saveSetting<int>("MenuLayout", nextLayout);
-        layout = static_cast<Layout>(nextLayout);
-        drawFirstRunWizard();
-        break;
-      }
-      case 4: {
-        const String key = toolKeys[firstRunWizardTool];
-        settings_obj.saveSetting<bool>(key, !settings_obj.loadSetting<bool>(key));
-        drawFirstRunWizard();
-        break;
-      }
-      default:
-        finishWizard();
-        break;
-    }
+    } else if (firstRunWizardStep == 1) {
+      int brightness = settings_obj.loadSetting<int>("Brightness");
+      brightness = brightness >= 100 ? 20 : brightness + 20;
+      if (settings_obj.saveSetting<int>("Brightness", brightness)) setTDeckBrightness(brightness);
+      drawFirstRunWizard();
+    } else if (firstRunWizardStep == 2) {
+      const int scale = settings_obj.loadSetting<int>("TextScale") == 2 ? 1 : 2;
+      settings_obj.saveSetting<int>("TextScale", scale);
+      drawFirstRunWizard();
+    } else if (firstRunWizardStep == 3) {
+      const int next = (settings_obj.loadSetting<int>("MenuLayout") + 1) % 3;
+      if (settings_obj.saveSetting<int>("MenuLayout", next)) layout = static_cast<Layout>(next);
+      drawFirstRunWizard();
+    } else if (firstRunWizardStep == 4) {
+      const String key = toolKeys[firstRunWizardTool];
+      settings_obj.saveSetting<bool>(key, !settings_obj.loadSetting<bool>(key));
+      drawFirstRunWizard();
+    } else finish();
   };
 
+  if (touchRearmLocked) {
+    if (touchPressed) touchReleaseFrames = 0;
+    else if (++touchReleaseFrames >= 3) {
+      touchRearmLocked = false;
+      touchReleaseFrames = 0;
+    }
+    return;
+  }
   if (touchPressed) {
     if (!touchDown) {
+      touchDown = true;
+      touchStartY = y;
       touchEntry = -1;
-      if (y >= 212) {
-        if (x < 96) touchEntry = -2;
-        else if (x < 220) touchEntry = -3;
-        else touchEntry = -4;
-      } else if (firstRunWizardStep == 4 && y >= 100 && y < 182) {
-        firstRunWizardTool = constrain((y - 102) / 13, 0, 5);
-        touchEntry = -6;
-      } else if (y >= 160 && y < 205) {
-        touchEntry = -5;
-      }
-    }
+      if (y >= 212) touchEntry = x < 100 ? -2 : (x < 220 ? -3 : -4);
+      else if (firstRunWizardStep == 0 && y >= 166 && y < 204)
+        touchEntry = x < 160 ? -5 : -7;
+      else if (firstRunWizardStep == 4 && y >= 134 && y < 203 && x >= 13 && x < 307)
+        touchEntry = 10 + constrain(((y - 134) / 23) * 2 + (x >= 162 ? 1 : 0), 0, 5);
+      else if (y >= 131 && y < 204) touchEntry = -5;
+    } else if (touchStartY >= 0 && abs(y - touchStartY) > 25) touchEntry = -1;
     touchReleaseFrames = 0;
-    touchDown = true;
     return;
   }
   if (touchDown) {
-    // GT911 can momentarily drop a held contact during redraws. Require a
-    // stable release before firing Next/Skip so one tap cannot traverse pages.
-    if (++touchReleaseFrames < 6) return;
-    touchReleaseFrames = 0;
+    if (++touchReleaseFrames < 3) return;
     touchDown = false;
-    const int entry = touchEntry;
+    touchReleaseFrames = 0;
+    touchStartY = -1;
+    const int action = touchEntry;
     touchEntry = -1;
-    if (entry >= -4 && entry <= -2) {
-      this->touchRearmLocked = true;
-      this->touchReleaseFrames = 0;
+    if (action != -1) {
+      touchRearmLocked = true;
+      if (action == -2) movePage(-1);
+      else if (action == -4) movePage(1);
+      else if (action >= 10 && action < 16) {
+        firstRunWizardTool = action - 10;
+        edit(0);
+      } else if (action == -7) edit(1);
+      else edit(0);
     }
-    if (entry == -2) backWizard();
-    else if (entry == -3) advanceWizard();
-    else if (entry == -4) advanceWizard();
-    else if (entry == -5 || entry == -6) configure();
     return;
   }
-
-  if (left || trackball_obj.menuPress(TRACKBALL_LEFT)) backWizard();
-  else if (right || trackball_obj.menuPress(TRACKBALL_RIGHT)) advanceWizard();
-  else if ((up || trackball_obj.menuPress(TRACKBALL_UP)) && firstRunWizardStep == 4)
-    firstRunWizardTool = (firstRunWizardTool + 5) % 6, drawFirstRunWizard();
-  else if ((down || trackball_obj.menuPress(TRACKBALL_DOWN)) && firstRunWizardStep == 4)
-    firstRunWizardTool = (firstRunWizardTool + 1) % 6, drawFirstRunWizard();
-  else if (open) configure();
+  if (left || trackball_obj.menuPress(TRACKBALL_LEFT)) movePage(-1);
+  else if (right || trackball_obj.menuPress(TRACKBALL_RIGHT)) movePage(1);
+  else if (firstRunWizardStep == 4 && (up || trackball_obj.menuPress(TRACKBALL_UP))) {
+    firstRunWizardTool = (firstRunWizardTool + 5) % 6;
+    drawFirstRunWizard();
+  } else if (firstRunWizardStep == 4 && (down || trackball_obj.menuPress(TRACKBALL_DOWN))) {
+    firstRunWizardTool = (firstRunWizardTool + 1) % 6;
+    drawFirstRunWizard();
+  } else if (open) edit(0);
 }
 
 void MenuFunctions::drawDeckMenu() {
@@ -283,7 +262,7 @@ void MenuFunctions::drawDeckMenu() {
   tft.drawFastHLine(0, 43, 320, panelEdge);
   tft.setTextDatum(ML_DATUM);
   tft.setTextColor(0xBDF7, panel);
-  tft.drawString(menu->parentMenu ? "<" : "M", 12, 30, 2);
+  tft.drawString("M", 12, 30, 2);
   tft.setTextColor(0xFFFF, panel);
   String title = menu == &mainMenu ? "MARAUDER" : menu->name;
   while (title.length() && tft.textWidth(title, 2) > 226) title.remove(title.length() - 1);
@@ -323,11 +302,14 @@ void MenuFunctions::drawDeckMenu() {
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(focused ? 0xFFFF : 0xD6BA, fill);
     tft.drawString(label, textX, textY, font);
-    if (tiles && node.callable) {
-      tft.setTextDatum(TR_DATUM);
-      tft.setTextColor(0x9CF3, fill);
-      tft.drawString("OPEN", bounds.x + bounds.width - 6, bounds.y + bounds.height / 2, 1);
-      tft.setTextDatum(TL_DATUM);
+    if (tiles && menu == &mainMenu) {
+      Menu *folders[] = {&wifiMenu, &bluetoothMenu, &filesMenu, &gpsInfoMenu, &deviceMenu, &settingsMenu};
+      if (index < 6 && folders[index]->list) {
+        const int items = max(0, folders[index]->list->size() - 1);
+        tft.setTextDatum(TL_DATUM);
+        tft.setTextColor(0x9CF3, fill);
+        tft.drawString(String(items) + " items", bounds.x + 37, bounds.y + 34, 1);
+      }
     }
   }
 
@@ -370,13 +352,12 @@ void MenuFunctions::handleDeckMenu(bool pressed, int16_t x, int16_t y,
       touchEntry = -1;
       touchStartY = y;
       #ifdef HAS_GPS
-      if (y < STATUS_BAR_WIDTH && x < 56 && gpsInfoMenu.list) {
+      if (y < 44 && x < 56 && gpsInfoMenu.list) {
         // The SAT badge in the top notification bar opens the GPS status/tools.
         touchEntry = -6;
       } else
       #endif
-      if (x >= 0 && x < 43 && y >= 16 && y < 44 && menu->parentMenu) touchEntry = -2;
-      else if (y >= 215 && x < 88 && menu->parentMenu) touchEntry = -2;
+      if (y >= 215 && x < 88 && menu->parentMenu) touchEntry = -2;
       else
       for (int slot = 0; slot < visibleRows() && menu_start_index + slot < count; ++slot) {
         const auto bounds = entryBounds(static_cast<int>(layout), slot);

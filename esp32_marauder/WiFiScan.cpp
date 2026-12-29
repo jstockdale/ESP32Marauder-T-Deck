@@ -814,6 +814,10 @@ void WiFiScan::StartScan(uint8_t scan_mode, uint16_t color)
   }
 
   WiFiScan::currentScanMode = scan_mode;
+#if defined(T_DECK) && defined(HAS_GPS)
+  if (scan_mode == WIFI_SCAN_GPS_DATA) RunGPSInfo();
+  else if (scan_mode == WIFI_SCAN_GPS_NMEA) RunGPSNmea();
+#endif
 }
 
 void WiFiScan::startWiFiAttacks(uint8_t scan_mode, uint16_t color, String title_string) {
@@ -1586,6 +1590,7 @@ void WiFiScan::RunGPSInfo() {
 #ifdef T_DECK
   display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, 320, 224, 0x0862);
   display_obj.buildBanner("GPS DATA", 0);
+  display_obj.touchToExit();
   display_obj.tft.setTextColor(gps_obj.hasRecentNmeaData() ? TFT_GREEN : TFT_RED, 0x0862);
   display_obj.tft.setCursor(8, 42);
   if (gps_obj.hasRecentNmeaData())
@@ -1652,6 +1657,11 @@ void WiFiScan::RunGPSInfo() {
 
 void WiFiScan::RunGPSNmea() {
 #ifdef HAS_GPS
+#ifdef T_DECK
+  display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, 320, 224, 0x0862);
+  display_obj.buildBanner("NMEA STREAM", 0);
+  display_obj.touchToExit();
+#endif
   LinkedList<nmea_sentence_t> *buffer = gps_obj.get_queue();
   bool queue_enabled = gps_obj.queue_enabled();
 

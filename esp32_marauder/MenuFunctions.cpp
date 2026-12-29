@@ -674,6 +674,7 @@ MenuFunctions::MenuFunctions()
       tdeck_text_entry_active = false;
       tdeck_focused_textarea = NULL;
       menu_function_obj.deinitLVGL();
+      menu_function_obj.resumeWizardAfterWiFi();
       display_obj.exit_draw = true;
     } else if (event == LV_EVENT_CANCEL) {
       tdeck_text_entry_active = false;
@@ -837,9 +838,7 @@ void MenuFunctions::main(uint32_t currentTime)
       (wifi_scan_obj.currentScanMode == WIFI_SCAN_OFF ||
        wifi_scan_obj.currentScanMode == OTA_UPDATE ||
        wifi_scan_obj.currentScanMode == SHOW_INFO ||
-       wifi_scan_obj.currentScanMode == ESP_UPDATE ||
-       wifi_scan_obj.currentScanMode == WIFI_SCAN_GPS_DATA ||
-       wifi_scan_obj.currentScanMode == WIFI_SCAN_GPS_NMEA)) {
+       wifi_scan_obj.currentScanMode == ESP_UPDATE)) {
     this->changeMenu(current_menu->parentMenu);
   }
   #endif
@@ -985,8 +984,19 @@ void MenuFunctions::main(uint32_t currentTime)
     #ifdef T_DECK
       const int mode = wifi_scan_obj.currentScanMode;
       if (tdeck_text_entry_active) return;
+      if (mode == WIFI_SCAN_GPS_DATA || mode == WIFI_SCAN_GPS_NMEA) {
+        const bool backTouch = pressed && t_x[0] >= 216 && t_x[0] < 320 &&
+                               t_y[0] >= 16 && t_y[0] < 52;
+        if (backTouch || tdeck_keyboard_back || c_btn_press) {
+          wifi_scan_obj.StartScan(WIFI_SCAN_OFF);
+          touchRearmLocked = true;
+          touchReleaseFrames = 0;
+          changeMenu(&gpsInfoMenu);
+        }
+        return;
+      }
       if (mode == WIFI_SCAN_OFF || mode == OTA_UPDATE || mode == SHOW_INFO ||
-          mode == ESP_UPDATE || mode == WIFI_SCAN_GPS_DATA || mode == WIFI_SCAN_GPS_NMEA) {
+          mode == ESP_UPDATE) {
         if (firstRunWizardActive && current_menu == &wifiSetupMenu) {
           handleFirstRunWizard(pressed, t_x[0], t_y[0], tdeck_keyboard_up,
                                tdeck_keyboard_down, tdeck_keyboard_left,
@@ -1638,6 +1648,55 @@ void MenuFunctions::displaySetting(String key, Menu* menu, int index) {
 }
 
 #ifdef T_DECK
+void MenuFunctions::resumeWizardAfterWiFi() {
+  if (firstRunWizardActive) {
+    firstRunWizardStep = 1;
+    current_menu = &wifiSetupMenu;
+  }
+}
+
+void MenuFunctions::openSettingChoice(const String &key) {
+  settingChoiceMenu.name = key == "Brightness" ? "Backlight brightness" :
+                           key == "TextScale" ? "Text size" : key;
+  settingChoiceMenu.parentMenu = &settingsMenu;
+  settingChoiceMenu.selected = 0;
+  settingChoiceMenu.list->clear();
+  addNodes(&settingChoiceMenu, "Back", TFT_LIGHTGREY, nullptr, 0,
+           [this]() { changeMenu(&settingsMenu); });
+  if (key == "Brightness") {
+    for (int level = 20; level <= 100; level += 20) {
+      addNodes(&settingChoiceMenu, String(level) + "%", TFT_CYAN, nullptr, DEVICE,
+               [this, level]() {
+        if (settings_obj.saveSetting<int>("Brightness", level)) setTDeckBrightness(level);
+        changeMenu(&settingsMenu);
+      });
+      if (settings_obj.loadSetting<int>("Brightness") == level)
+        settingChoiceMenu.selected = level / 20;
+    }
+  } else if (key == "TextScale") {
+    addNodes(&settingChoiceMenu, "Compact", TFT_CYAN, nullptr, DEVICE, [this]() {
+      settings_obj.saveSetting<int>("TextScale", 1);
+      changeMenu(&settingsMenu);
+    });
+    addNodes(&settingChoiceMenu, "Large", TFT_CYAN, nullptr, DEVICE, [this]() {
+      settings_obj.saveSetting<int>("TextScale", 2);
+      changeMenu(&settingsMenu);
+    });
+    settingChoiceMenu.selected = settings_obj.loadSetting<int>("TextScale") == 2 ? 2 : 1;
+  } else {
+    addNodes(&settingChoiceMenu, "Off", TFT_CYAN, nullptr, DEVICE, [this, key]() {
+      settings_obj.saveSetting<bool>(key, false);
+      changeMenu(&settingsMenu);
+    });
+    addNodes(&settingChoiceMenu, "On", TFT_CYAN, nullptr, DEVICE, [this, key]() {
+      settings_obj.saveSetting<bool>(key, true);
+      changeMenu(&settingsMenu);
+    });
+    settingChoiceMenu.selected = settings_obj.loadSetting<bool>(key) ? 2 : 1;
+  }
+  changeMenu(&settingChoiceMenu);
+}
+
 void MenuFunctions::openDiagnosticReport(const String &title, Menu *parent) {
   diagnosticReportMenu.name = title;
   diagnosticReportMenu.parentMenu = parent;
@@ -1876,6 +1935,7 @@ void MenuFunctions::RunSetup()
   sdBrowserMenu.list = new LinkedList<MenuNode>();
   powerMenu.list = new LinkedList<MenuNode>();
   rebootConfirmMenu.list = new LinkedList<MenuNode>();
+  settingChoiceMenu.list = new LinkedList<MenuNode>();
 #endif
   #ifdef HAS_GPS
 #ifdef T_DECK
@@ -2956,6 +3016,9 @@ void MenuFunctions::RunSetup()
     Serial.println(F("Connecting to saved Wi-Fi"));
   });
   this->addNodes(&settingsMenu, "Backlight brightness", TFT_YELLOW, NULL, DEVICE, [this]() {
+    #ifdef T_DECK
+    openSettingChoice("Brightness");
+    #else
     int brightness = settings_obj.loadSetting<int>("Brightness");
     brightness = (brightness >= 100) ? 20 : brightness + 20;
     if (settings_obj.saveSetting<int>("Brightness", brightness)) {
@@ -2964,17 +3027,26 @@ void MenuFunctions::RunSetup()
       #endif
     }
     this->displayCurrentMenu(this->menu_start_index);
+    #endif
   });
   this->addNodes(&settingsMenu, "Text scale", TFT_YELLOW, NULL, DEVICE, [this]() {
+    #ifdef T_DECK
+    openSettingChoice("TextScale");
+    #else
     const int scale = settings_obj.loadSetting<int>("TextScale") == 1 ? 2 : 1;
     settings_obj.saveSetting<int>("TextScale", scale);
     this->buildButtons(current_menu, this->menu_start_index);
     this->displayCurrentMenu(this->menu_start_index);
+    #endif
   });
   this->addNodes(&settingsMenu, "Tooltips", TFT_CYAN, NULL, DEVICE, [this]() {
+    #ifdef T_DECK
+    openSettingChoice("Tooltips");
+    #else
     settings_obj.toggleSetting("Tooltips");
     this->buildButtons(current_menu, this->menu_start_index);
     this->displayCurrentMenu(this->menu_start_index);
+    #endif
   });
 #ifdef T_DECK
   layoutMenu.name = "Menu layout";
@@ -3026,9 +3098,13 @@ void MenuFunctions::RunSetup()
     if (settingName != "Tooltips" && this->callSetting(settingName) == "bool") {
       const int menuIndex = settingsMenuIndex++;
       this->addNodes(&settingsMenu, settings_obj.setting_index_to_name(i), TFT_LIGHTGREY, NULL, 0, [this, i, menuIndex]() {
+      #ifdef T_DECK
+      openSettingChoice(settings_obj.setting_index_to_name(i));
+      #else
       settings_obj.toggleSetting(settings_obj.setting_index_to_name(i));
       this->changeMenu(&specSettingMenu);
       this->displaySetting(settings_obj.setting_index_to_name(i), &settingsMenu, menuIndex);
+      #endif
       }, settings_obj.loadSetting<bool>(settings_obj.setting_index_to_name(i)));
     }
   }
