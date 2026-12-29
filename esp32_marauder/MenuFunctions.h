@@ -138,6 +138,7 @@ class MenuFunctions
     int16_t touchStartY = -1;
     uint8_t touchReleaseFrames = 0;
     bool firstRunWizardActive = false;
+    bool firstRunWizardDrawn = false;
     uint8_t firstRunWizardStep = 0;
     uint8_t firstRunWizardTool = 0;
     uint8_t visibleRows() const;

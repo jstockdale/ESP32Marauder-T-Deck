@@ -9,7 +9,7 @@ https://www.online-utility.org/image/convert/to/XBM
 #include "configs.h"
 #include "TouchDrvGT911.hpp"
 
-extern TouchDrvGT911 touch;
+TouchDrvGT911 touch;
 #ifdef T_DECK
   bool tdeck_touch_available = false;
   static int tdeck_brightness = 100;

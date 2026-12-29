@@ -44,7 +44,19 @@ bool SDInterface::initSD() {
         // T-Deck shares this SPI bus with the display: SCK=40, MISO=38,
         // MOSI=41, SD CS=39. Initialize it explicitly before mounting.
         SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, SD_CS);
-        if (!SD.begin(SD_CS, SPI, 20000000)) {
+        Serial.printf("SD: mount attempt CS=%d SCK=%d MISO=%d MOSI=%d at 4 MHz\n",
+                      SD_CS, TFT_SCLK, TFT_MISO, TFT_MOSI);
+        bool mounted = SD.begin(SD_CS, SPI, 4000000);
+        if (!mounted) {
+          // Some cards and socket/adapter combinations do not reliably start
+          // at the higher default clock. Retry once at a conservative rate.
+          SD.end();
+          delay(50);
+          SPI.begin(TFT_SCLK, TFT_MISO, TFT_MOSI, SD_CS);
+          Serial.println(F("SD: retrying mount at 1 MHz"));
+          mounted = SD.begin(SD_CS, SPI, 1000000);
+        }
+        if (!mounted) {
       #else
         if (!SD.begin(SD_CS)) {
       #endif
@@ -56,6 +68,12 @@ bool SDInterface::initSD() {
     else {
       this->supported = true;
       this->cardType = SD.cardType();
+      if (this->cardType == CARD_NONE) {
+        Serial.println(F("SD: mount returned success but no card was detected"));
+        SD.end();
+        this->supported = false;
+        return false;
+      }
       //if (cardType == CARD_MMC)
       //  Serial.println(F("SD: MMC Mounted"));
       //else if(cardType == CARD_SD)
@@ -66,22 +84,18 @@ bool SDInterface::initSD() {
       //    Serial.println(F("SD: UNKNOWN Card Mounted"));
 
       this->cardSizeMB = SD.cardSize() / (1024 * 1024);
-    
-      //Serial.printf("SD Card Size: %lluMB\n", this->cardSizeMB);
+      Serial.printf("SD: mounted type=%u size=%llu MB\n",
+                    static_cast<unsigned int>(this->cardType),
+                    static_cast<unsigned long long>(this->cardSizeMB));
+      if (this->cardSizeMB == 0) {
+        Serial.println(F("SD: card reports zero capacity; disabling SD support"));
+        SD.end();
+        this->supported = false;
+        return false;
+      }
 
       if (this->supported) {
-        const int NUM_DIGITS = log10(this->cardSizeMB) + 1;
-
-        char sz[NUM_DIGITS + 1];
-
-        sz[NUM_DIGITS] =  0;
-        for ( size_t i = NUM_DIGITS; i--; this->cardSizeMB /= 10)
-        {
-            sz[i] = '0' + (this->cardSizeMB % 10);
-            display_string.concat((String)sz[i]);
-        }
-  
-        this->card_sz = sz;
+        this->card_sz = String(static_cast<uint32_t>(this->cardSizeMB));
       }
 
       if (!SD.exists("/SCRIPTS")) {

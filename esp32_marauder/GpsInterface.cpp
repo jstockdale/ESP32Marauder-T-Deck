@@ -41,8 +41,19 @@ void GpsInterface::begin() {
   }
 
   this->gps_enabled = detectedBaud != 0;
+  this->gps_baud = detectedBaud ? detectedBaud : 9600;
+  this->gps_seen_nmea = detectedBaud != 0;
+  this->gps_last_nmea_ms = detectedBaud ? millis() : 0;
+  this->gps_retry_at_ms = millis() + 3000;
   if (!this->gps_enabled) {
     Serial.println("GNSS not detected at 38400 or 9600 baud");
+    // Keep probing in the background. The receiver can power up later than
+    // the MCU, and startup must not block the UI waiting for it.
+    gpsSerial.end();
+    gpsSerial.begin(this->gps_baud, SERIAL_8N1, GPS_RX, GPS_TX);
+    this->type_flag=GPSTYPE_NATIVE;
+    this->disable_queue();
+    nmea.setUnknownSentenceHandler(gps_nmea_notimp);
     return;
   }
 
@@ -555,6 +566,14 @@ bool GpsInterface::getGpsModuleStatus() {
   return this->gps_enabled;
 }
 
+bool GpsInterface::hasRecentNmeaData() {
+  return this->gps_seen_nmea && (millis() - this->gps_last_nmea_ms < 5000);
+}
+
+uint32_t GpsInterface::getGpsBaud() {
+  return this->gps_baud;
+}
+
 String GpsInterface::getText() {
   return this->gps_text;
 }
@@ -663,7 +682,30 @@ void GpsInterface::main() {
     char c = gpsSerial.read();
     //Serial.print(c);
     //Pass the character to the library
-    nmea.process(c);
+    const bool sentenceComplete = nmea.process(c);
+    if (sentenceComplete && MicroNMEA::testChecksum(nmeaBuffer)) {
+      this->gps_seen_nmea = true;
+      this->gps_last_nmea_ms = millis();
+      if (!this->gps_enabled) {
+        this->gps_enabled = true;
+        Serial.printf("GNSS detected during retry at %lu baud\n",
+                      static_cast<unsigned long>(this->gps_baud));
+        if (this->gps_baud == 9600) {
+          gpsSerial.write("$PCAS04,5*1C\r\n");
+          gpsSerial.write("$PCAS03,1,1,1,1,1,1,1,1,1,1,,,0,0*26\r\n");
+        }
+      }
+    }
+  }
+
+  // Retry a silent receiver without blocking rendering or input handling.
+  // T-Deck Plus units may use 38400 (MIA-M10Q) or 9600 (L76K).
+  if (!this->gps_enabled && static_cast<int32_t>(millis() - this->gps_retry_at_ms) >= 0) {
+    this->gps_baud = this->gps_baud == 38400 ? 9600 : 38400;
+    gpsSerial.end();
+    gpsSerial.begin(this->gps_baud, SERIAL_8N1, GPS_RX, GPS_TX);
+    this->gps_retry_at_ms = millis() + 3000;
+    Serial.printf("Retrying GNSS UART at %lu baud\n", static_cast<unsigned long>(this->gps_baud));
   }
 
   uint8_t num_sat = nmea.getNumSatellites();

@@ -199,8 +199,5 @@ class CommandLine {
     void main(uint32_t currentTime);
 };
 
-char CommandLine::serial_buffer[255];
-int CommandLine::serial_buffer_idx = 0;
-bool CommandLine::serial_buffer_initialized = false;
 
 #endif

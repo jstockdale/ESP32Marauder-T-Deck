@@ -49,15 +49,24 @@ void MenuFunctions::drawFirstRunWizard() {
   tft.setFreeFont(nullptr);
   tft.setTextWrap(false);
   tft.setTextSize(1);
-  tft.fillScreen(0x10A3);
-  drawStatusBar();
-  tft.fillRect(0, 16, 320, 28, 0x39A7);
-  tft.drawFastHLine(0, 44, 320, TFT_YELLOW);
-  tft.setTextColor(TFT_WHITE, 0x39A7);
-  tft.setTextDatum(ML_DATUM);
-  tft.drawString("FIRST-RUN SETUP", 8, 29, 2);
+  if (!firstRunWizardDrawn) {
+    tft.fillScreen(0x10A3);
+    drawStatusBar();
+    tft.fillRect(0, 16, 320, 28, 0x39A7);
+    tft.drawFastHLine(0, 44, 320, TFT_YELLOW);
+    tft.setTextColor(TFT_WHITE, 0x39A7);
+    tft.setTextDatum(ML_DATUM);
+    tft.drawString("FIRST-RUN SETUP", 8, 29, 2);
+    tft.setTextDatum(TR_DATUM);
+    tft.setTextColor(TFT_YELLOW, 0x39A7);
+    tft.drawString("1 / 6", 312, 29, 2);
+    firstRunWizardDrawn = true;
+  }
+
+  tft.fillRect(0, 48, 320, 164, 0x10A3);
   tft.setTextDatum(TR_DATUM);
   tft.setTextColor(TFT_YELLOW, 0x39A7);
+  tft.fillRect(268, 16, 52, 27, 0x39A7);
   tft.drawString(String(step + 1) + " / 6", 312, 29, 2);
 
   for (uint8_t i = 0; i < 6; ++i)
@@ -225,7 +234,9 @@ void MenuFunctions::handleFirstRunWizard(bool touchPressed, int16_t x, int16_t y
     return;
   }
   if (touchDown) {
-    if (++touchReleaseFrames < 2) return;
+    // GT911 can momentarily drop a held contact during redraws. Require a
+    // stable release before firing Next/Skip so one tap cannot traverse pages.
+    if (++touchReleaseFrames < 6) return;
     touchReleaseFrames = 0;
     touchDown = false;
     const int entry = touchEntry;
@@ -519,7 +530,7 @@ void MenuFunctions::handleDeckMenu(bool pressed, int16_t x, int16_t y,
     // GT911 can briefly report no points during a held touch. Require two
     // consecutive released samples so a one-frame dropout cannot activate
     // the same tile twice or produce a spurious tap while dragging.
-    if (++touchReleaseFrames < 2) return;
+    if (++touchReleaseFrames < 6) return;
     touchReleaseFrames = 0;
     touchDown = false;
     touchStartY = -1;

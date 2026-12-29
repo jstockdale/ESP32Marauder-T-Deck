@@ -1,4 +1,8 @@
 #include "WiFiScan.h"
+#include "TouchDrvGT911.hpp"
+#ifdef T_DECK
+extern TouchDrvGT911 touch;
+#endif
 #ifdef T_DECK
 #include "MenuFunctions.h"
 extern MenuFunctions menu_function_obj;
@@ -6,7 +10,6 @@ extern MenuFunctions menu_function_obj;
 #include "lang_var.h"
 #include "TouchDrvGT911.hpp"
 
-TouchDrvGT911 touch;
 
 int num_beacon = 0;
 int num_deauth = 0;
@@ -18,13 +21,6 @@ LinkedList<AccessPoint>* access_points;
 LinkedList<Station>* stations;
 LinkedList<AirTag>* airtags;
 LinkedList<Flipper>* flippers;
-
-extern "C" int ieee80211_raw_frame_sanity_check(int32_t arg, int32_t arg2, int32_t arg3) {
-  if (arg == 31337)
-    return 1;
-  else
-    return 0;
-}
 
 extern "C" {
   uint8_t esp_base_mac_addr[6];
@@ -506,10 +502,8 @@ WiFiScan::WiFiScan()
 }
 
 void WiFiScan::RunSetup() {
-  if (ieee80211_raw_frame_sanity_check(31337, 0, 0) == 1)
-    this->wsl_bypass_enabled = true;
-  else
-    this->wsl_bypass_enabled = false;
+  // Do not replace the ESP-IDF net80211 symbol: the SDK already defines it.
+  this->wsl_bypass_enabled = false;
 
   ssids = new LinkedList<ssid>();
   access_points = new LinkedList<AccessPoint>();
@@ -1592,9 +1586,14 @@ void WiFiScan::RunGPSInfo() {
 #ifdef T_DECK
   display_obj.tft.fillRect(0, STATUS_BAR_WIDTH, 320, 224, 0x0862);
   display_obj.buildBanner("GPS DATA", 0);
-  display_obj.tft.setTextColor(gps_obj.getFixStatus() ? TFT_GREEN : TFT_RED, 0x0862);
+  display_obj.tft.setTextColor(gps_obj.hasRecentNmeaData() ? TFT_GREEN : TFT_RED, 0x0862);
   display_obj.tft.setCursor(8, 42);
-  display_obj.tft.println(gps_obj.getFixStatus() ? "FIX: YES" : "FIX: SEARCHING");
+  if (gps_obj.hasRecentNmeaData())
+    display_obj.tft.println("RECEIVER: DATA @ " + String(gps_obj.getGpsBaud()));
+  else
+    display_obj.tft.println("RECEIVER: NO NMEA DATA");
+  display_obj.tft.setTextColor(gps_obj.getFixStatus() ? TFT_GREEN : TFT_YELLOW, 0x0862);
+  display_obj.tft.println(gps_obj.getFixStatus() ? "FIX: YES" : "FIX: WAITING FOR SATELLITES");
   display_obj.tft.setTextColor(TFT_WHITE, 0x0862);
   display_obj.tft.println("SAT: " + gps_obj.getNumSatsString());
   display_obj.tft.println("ACC: " + String(gps_obj.getAccuracy()));

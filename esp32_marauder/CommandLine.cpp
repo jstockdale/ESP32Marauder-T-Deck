@@ -1,5 +1,9 @@
 #include "CommandLine.h"
 
+char CommandLine::serial_buffer[255] = {0};
+int CommandLine::serial_buffer_idx = 0;
+bool CommandLine::serial_buffer_initialized = false;
+
 CommandLine::CommandLine() {
   if (!serial_buffer_initialized) {
     memset(CommandLine::serial_buffer, '\0', 255);

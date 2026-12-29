@@ -1,4 +1,8 @@
 #include "MenuFunctions.h"
+#include "TouchDrvGT911.hpp"
+#ifdef T_DECK
+extern TouchDrvGT911 touch;
+#endif
 #include "lang_var.h"
 //#include "icons.h"
 #include "configs.h"
@@ -10,7 +14,6 @@ extern bool tdeck_touch_available;
 void setTDeckBrightness(int percent);
 #endif
 
-TouchDrvGT911 touch;
 
 #ifdef HAS_SCREEN
 
@@ -24,6 +27,7 @@ PROGMEM lv_obj_t * save_name;
 static lv_obj_t * tdeck_focused_textarea = NULL;
 static uint32_t tdeck_last_keyboard_poll = 0;
 static bool tdeck_text_entry_active = false;
+static uint8_t tdeck_last_navigation_key = 0;
 static lv_obj_t *credentialStatus = nullptr;
 static const uint8_t TDECK_KEYBOARD_I2C_ADDRESS = 0x55;
 
@@ -800,14 +804,17 @@ void MenuFunctions::main(uint32_t currentTime)
           lv_textarea_add_char(tdeck_focused_textarea, key);
         }
       } else {
-        if (key == 'w' || key == 'W') tdeck_keyboard_up = true;
-        else if (key == 's' || key == 'S') tdeck_keyboard_down = true;
-        else if (key == 'j' || key == 'J') tdeck_keyboard_left = true;
-        else if (key == 'l' || key == 'L') tdeck_keyboard_right = true;
-        else if (key == 'd' || key == 'D' || key == 0x0D || key == 0x0A) tdeck_keyboard_select = true;
-        else if (key == 'a' || key == 'A' || key == 0x08 || key == 0x7F) tdeck_keyboard_back = true;
+        if (key != tdeck_last_navigation_key) {
+          if (key == 'w' || key == 'W') tdeck_keyboard_up = true;
+          else if (key == 's' || key == 'S') tdeck_keyboard_down = true;
+          else if (key == 'j' || key == 'J') tdeck_keyboard_left = true;
+          else if (key == 'l' || key == 'L') tdeck_keyboard_right = true;
+          else if (key == 'd' || key == 'D' || key == 0x0D || key == 0x0A) tdeck_keyboard_select = true;
+          else if (key == 'a' || key == 'A' || key == 0x08 || key == 0x7F) tdeck_keyboard_back = true;
+        }
+        tdeck_last_navigation_key = key;
       }
-    }
+    } else tdeck_last_navigation_key = 0;
   }
 
   if (tdeck_keyboard_back && firstRunWizardActive && current_menu == &wifiSetupMenu) {
@@ -2722,7 +2729,8 @@ void MenuFunctions::RunSetup()
       }); 
       this->addNodes(&gpsInfoMenu, "GPS receiver status", TFT_CYAN, NULL, GPS_MENU, [this]() {
         openDiagnosticReport("GPS receiver status", &gpsInfoMenu);
-        addDiagnosticLine(gps_obj.getGpsModuleStatus() ? "UART data detected" : "No NMEA data detected");
+        addDiagnosticLine(gps_obj.hasRecentNmeaData() ? "Valid NMEA data received" : "No recent NMEA data; retrying UART");
+        addDiagnosticLine("UART baud: " + String(gps_obj.getGpsBaud()));
         addDiagnosticLine(gps_obj.getFixStatus() ? "Position fix available" : "Waiting for position fix");
         addDiagnosticLine("UART1 RX 44  TX 43");
         changeMenu(&diagnosticReportMenu);
@@ -2894,6 +2902,7 @@ void MenuFunctions::RunSetup()
   if (!settings_obj.loadSetting<bool>("WiFiSetupComplete")) {
     firstRunWizardActive = true;
     firstRunWizardStep = 0;
+    firstRunWizardDrawn = false;
     this->changeMenu(&wifiSetupMenu);
   }
 #endif
